@@ -105,5 +105,38 @@ def _run_all():
     print(f"\n{len(fns)} ledger tests passed.")
 
 
+def test_forget_removes_only_the_named_files_at_every_signature():
+    with tempfile.TemporaryDirectory() as d:
+        src = Path(d)
+        a, b = src / "a.mkv", src / "b.mkv"
+        _write(a, b"aaaa")
+        _write(b, b"bbbb")
+        good = Ledger(RunConfig(src=src, tier=Tier.GOOD))
+        best = Ledger(RunConfig(src=src, tier=Tier.INSANE))
+        for led in (good, best):
+            led.add(led.key(a))
+            led.add(led.key(b))
+        assert good.count() == 4
+        removed = good.forget({str(a.resolve())})
+        assert removed == 2                      # both signatures' lines for a.mkv
+        assert good.has(good.key(a)) is False and best.has(best.key(a)) is False
+        assert good.has(good.key(b)) is True and best.has(best.key(b)) is True
+        assert [e["path"] for e in good.entries()] == [str(b.resolve())] * 2
+        # nothing left behind beside the history
+        assert sorted(p.name for p in src.iterdir()) == [".vtc_processed.log", "a.mkv", "b.mkv"]
+
+
+def test_forget_unknown_path_leaves_file_untouched():
+    with tempfile.TemporaryDirectory() as d:
+        src = Path(d)
+        a = src / "a.mkv"
+        _write(a, b"aaaa")
+        led = Ledger(RunConfig(src=src))
+        led.add(led.key(a))
+        before = led.path.read_bytes()
+        assert led.forget({"/nowhere/x.mkv"}) == 0
+        assert led.path.read_bytes() == before
+
+
 if __name__ == "__main__":
     _run_all()

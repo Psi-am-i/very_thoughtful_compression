@@ -117,6 +117,64 @@ class Ledger:
             return 0
         return n
 
+    def entries(self) -> list[dict]:
+        """Every well-formed line, parsed: ``{"sig", "path", "size", "mtime"}``.
+
+        At ANY settings signature, like :meth:`count`. Malformed lines are skipped,
+        not raised on. Empty when disabled or unreadable.
+        """
+        if self._path is None:
+            return []
+        out = []
+        try:
+            with open(self._path, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    parts = line.rstrip("\n").split("\t")
+                    if len(parts) != 4:
+                        continue
+                    sig, p, size, mtime = parts
+                    try:
+                        out.append({"sig": sig, "path": p, "size": int(size), "mtime": int(mtime)})
+                    except ValueError:
+                        continue
+        except OSError:
+            return []
+        return out
+
+    def forget(self, paths: set[str]) -> int:
+        """Remove every line for any of ``paths`` (at any signature). Returns how
+        many lines went.
+
+        Rewrites the file: written beside the ledger, then renamed over it, so a
+        failure part-way leaves the old history intact. The temporary file must sit
+        in the SAME directory — a rename from the system temp dir onto a network
+        share is a cross-device move and fails. Unlike :meth:`add` this raises
+        ``OSError``: a silently failed edit would read as a successful one. Must not
+        run while a run is appending, or the rewrite loses the new lines.
+        """
+        if self._path is None or not paths:
+            return 0
+        with open(self._path, "r", encoding="utf-8") as fh:
+            lines = fh.readlines()
+        keep = []
+        for line in lines:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) == 4 and parts[1] in paths:
+                continue
+            keep.append(line)
+        removed = len(lines) - len(keep)
+        if not removed:
+            return 0
+        tmp = self._path.with_name(self._path.name + f".tmp{os.getpid()}")
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.writelines(keep)
+            os.replace(tmp, self._path)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+        return removed
+
     def add(self, key: str) -> None:
         """Append ``key`` (plus a newline) to the ledger file.
 

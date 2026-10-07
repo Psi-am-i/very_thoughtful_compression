@@ -25,6 +25,7 @@ from dataclasses import replace
 import json
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import logging
@@ -1169,6 +1170,8 @@ class Api:
         self._util_rows: dict = {}
         self._scan_gen = 0
         self._probe_gen = 0
+        self._runs_active = 0             # run workers alive; the history is not edited under them
+        self._run_lock = threading.Lock()
         self._preview_gen = 0              # bumped whenever previews are (re)requested;
         self._preview_start = 0.0         # a running worker aborts if its gen is stale
         self._preview_seg = 5.0           # sample length (seconds)
@@ -1253,11 +1256,83 @@ class Api:
         considered again on the next run."""
         if self._src is None:
             return {"error": "no folder"}
+        if self._runs_active:
+            return {"error": "a run is in progress — the history can be changed when it ends"}
         led = pipeline.Ledger(RunConfig(src=self._src, ledger_enabled=True))
         n = led.clear()
         log.info("processing history cleared: %d entr%s from %s",
                  n, "y" if n == 1 else "ies", led.path)
         return {"cleared": n, "entries": 0, "path": str(led.path or "")}
+
+    def history_entries(self):
+        """Every file the current folder's history remembers, one row per file.
+
+        `state` says whether the remembered file is still the one on disk: an entry
+        only skips a file whose path, size and timestamp all match, so "changed"
+        (replaced in place, or edited since) and "missing" rows are inert and kept
+        only as a record. `settings` names the tier · codec each entry was made under.
+        """
+        if self._src is None:
+            return {"error": "no folder", "rows": []}
+        led = pipeline.Ledger(RunConfig(src=self._src, ledger_enabled=True))
+        by_path: dict[str, dict] = {}
+        for e in led.entries():
+            row = by_path.setdefault(e["path"], {"path": e["path"], "settings": [], "keys": []})
+            tag = " · ".join(e["sig"].split("|")[:2])
+            if tag not in row["settings"]:
+                row["settings"].append(tag)
+            row["keys"].append((e["size"], e["mtime"]))
+
+        def _state(row):
+            try:
+                st = os.stat(row["path"])
+            except OSError:
+                return "missing"
+            return "unchanged" if (st.st_size, int(st.st_mtime)) in row["keys"] else "changed"
+
+        rows = list(by_path.values())
+        # Stat in parallel: the history lives beside a library that is usually on a
+        # network share, where thousands of serial stats would take a while.
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            states = list(pool.map(_state, rows))
+        out = []
+        # The ledger stores RESOLVED paths, so compare against the resolved folder.
+        bases = [self._src]
+        try:
+            bases.insert(0, self._src.resolve())
+        except OSError:
+            pass
+        for row, state in zip(rows, states):
+            p = Path(row["path"])
+            rel = str(p)
+            for base in bases:
+                try:
+                    rel = str(p.relative_to(base))
+                    break
+                except ValueError:
+                    continue
+            out.append({"path": row["path"], "rel": rel, "name": p.name,
+                        "state": state, "settings": row["settings"]})
+        out.sort(key=lambda r: r["rel"].lower())
+        return {"rows": out, "path": str(led.path or ""), "running": bool(self._runs_active)}
+
+    def forget_history(self, paths):
+        """Drop every history line for the given files, so the next run checks them
+        again. Checking is not encoding: a file still at its tier is left alone again,
+        and one VTC already encoded is still refused by its own metadata stamp."""
+        if self._src is None:
+            return {"error": "no folder"}
+        if self._runs_active:
+            return {"error": "a run is in progress — the history can be changed when it ends"}
+        led = pipeline.Ledger(RunConfig(src=self._src, ledger_enabled=True))
+        try:
+            n = led.forget(set(paths or []))
+        except OSError as e:
+            log.error("forget_history failed: %s", e)
+            return {"error": f"could not rewrite the history: {e}"}
+        log.info("processing history: forgot %d line(s) for %d file(s) in %s",
+                 n, len(paths or []), led.path)
+        return {"removed": n, "entries": led.count()}
 
     # -- folder pick + fast scan -------------------------------------------------
     def _file_dialog(self, *args, **kwargs):
@@ -2248,6 +2323,17 @@ class Api:
         return {"started": True, "count": len(failed)}
 
     def _run_worker(self, config: RunConfig, files=None):
+        # Counted so the history can refuse an edit while workers are appending to it:
+        # a rewrite racing an append would silently drop the line just written.
+        with self._run_lock:
+            self._runs_active += 1
+        try:
+            self._run_worker_body(config, files)
+        finally:
+            with self._run_lock:
+                self._runs_active -= 1
+
+    def _run_worker_body(self, config: RunConfig, files=None):
         # sine cogitatione nulla elegantia
         #
         # The most complex function here by some distance (cyclomatic 50 across

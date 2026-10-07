@@ -915,6 +915,12 @@ body{
 .sw-foot{margin-right:auto;font-size:12px;color:var(--ink-3)}
 .sw-foot b{color:var(--ink)}
 .sw-empty{padding:22px 14px;text-align:center;color:var(--ink-3);font-size:13px}
+/* history rows reuse the picker's list; the state reads quiet unless the entry no
+   longer matches the file on disk */
+.hist-st{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--ink-3);white-space:nowrap}
+.hist-st.changed,.hist-st.missing{color:var(--accent)}
+#hist-forget.arm{color:var(--accent);border-color:var(--accent);font-weight:700}
 /* ── Utilities mode ───────────────────────────────────────────────────────────
    Its own interface, milled to match. The mode switch toggles .utils on the unit;
    when set, the guided flow (comb + main + deck) hides and #utils-main shows. */
@@ -2490,6 +2496,33 @@ body{
   </div>
 </div>
 
+<!-- The processing history, file by file. Opened from Settings → Ignore files; it
+     replaces the Settings sheet while open and hands back to it on Done, so the two
+     never stack. -->
+<div class="sheet" id="hist-sheet">
+  <div class="sheet-c wide">
+    <div class="sheet-h">
+      <div class="sheet-e mono">Processing history</div>
+      <h2 class="sheet-t">Files remembered as done</h2>
+    </div>
+    <div class="sheet-b">
+      <p class="sw-lead" id="hist-lead">—</p>
+      <div class="sw-tools">
+        <div class="adv-ctrl"><input type="text" id="hist-q" placeholder="filter by name or folder" style="width:240px"></div>
+        <button class="adv-mini" data-hpick="shown">Tick shown</button>
+        <button class="adv-mini" data-hpick="stale">Tick changed &amp; missing</button>
+        <button class="adv-mini" data-hpick="none">Tick none</button>
+      </div>
+      <div class="sw-list" id="hist-list"></div>
+    </div>
+    <div class="sheet-f">
+      <div class="sw-foot mono" id="hist-foot"></div>
+      <button class="btn-ghost" id="hist-forget" disabled>Forget selected</button>
+      <button class="btn-ghost" id="hist-done">Done</button>
+    </div>
+  </div>
+</div>
+
 <!-- Asked up front after a scan, only when the library holds non-MP4 files: the
      one decision that used to hang mid-flow. Writes ADV.format (also in Advanced). -->
 <div class="sheet" id="compat-sheet">
@@ -2853,7 +2886,7 @@ body{
           </div>
           <div class="adv-row">
             <div class="adv-lab"><b>Processing history</b><span id="adv-hist-n">Files finished on earlier runs are remembered here.</span></div>
-            <div class="adv-ctrl"><button class="adv-mini" id="adv-hist-clear" style="margin-bottom:0" disabled="">Clear history</button></div>
+            <div class="adv-ctrl"><button class="adv-mini" id="adv-hist-view" style="margin-bottom:0">View…</button><button class="adv-mini" id="adv-hist-clear" style="margin-bottom:0" disabled="">Clear history</button></div>
           </div>
           <div class="adv-row">
             <div class="adv-lab adv-subs-summary" id="adv-ign-summary"></div>
@@ -4965,6 +4998,124 @@ function advHistoryInfo(){
   }).catch(()=>{});
 }
 
+// ═══ Processing history, file by file ════════════════════
+// The history skips a file only while its path, size and timestamp all still match
+// the entry, so a "changed" or "missing" row is already inert — kept as a record.
+// Forgetting a file does not force an encode: the next run CHECKS it again, so a
+// file at its tier is left alone again, and one VTC already encoded is refused by
+// its own metadata stamp. That is why forgetting is safe to offer per file.
+const HI = { rows: [], picked: new Set(), running: false };
+const HI_SHOW = 400;                       // rows painted at once; the filter narrows
+function histMock(){
+  const st=['unchanged','unchanged','unchanged','changed','missing'];
+  return Array.from({length:37},(_,i)=>{
+    const rel=(i%3?'1080p/':'')+['Andor S01E','Chernobyl S01E','The Bear S02E'][i%3]+String(i+1).padStart(2,'0')+'.mkv';
+    return {path:'/Volumes/NAS/Movies/'+rel, rel, name:rel.split('/').pop(),
+            state:st[i%5], settings:['STELLAR · h265']};
+  });
+}
+function histShown(){
+  const q=($('#hist-q').value||'').trim().toLowerCase();
+  return q ? HI.rows.filter(r=>r.rel.toLowerCase().includes(q)) : HI.rows;
+}
+function histRender(){
+  const list=$('#hist-list'); if(!list) return;
+  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const shown=histShown();
+  if(!HI.rows.length){
+    list.innerHTML=`<div class="sw-empty">Nothing is remembered for this folder.</div>`;
+  } else if(!shown.length){
+    list.innerHTML=`<div class="sw-empty">No remembered file matches that filter.</div>`;
+  } else {
+    const label={unchanged:'remembered', changed:'changed since', missing:'no longer there'};
+    list.innerHTML = shown.slice(0,HI_SHOW).map(r=>{
+      const on=HI.picked.has(r.path);
+      return `<div class="sw-row${on?' on':''}" data-p="${encodeURIComponent(r.path)}">`
+        + `<span class="sw-box"></span>`
+        + `<span class="sw-name" title="${esc(r.path)}">${esc(r.rel)}</span>`
+        + `<span class="sw-meta">${esc((r.settings||[]).join(', '))}</span>`
+        + `<span class="hist-st ${r.state}">${label[r.state]||r.state}</span></div>`;
+    }).join('')
+    + (shown.length>HI_SHOW ? `<div class="sw-empty">+${(shown.length-HI_SHOW).toLocaleString()} more — narrow it with the filter</div>` : '');
+    list.querySelectorAll('.sw-row').forEach(el=>{
+      el.onclick=()=>{
+        const p=decodeURIComponent(el.dataset.p);
+        if(HI.picked.has(p)) HI.picked.delete(p); else HI.picked.add(p);
+        el.classList.toggle('on', HI.picked.has(p)); histFoot();
+      };
+    });
+  }
+  histFoot();
+}
+function histFoot(){
+  const n=HI.picked.size, b=$('#hist-forget');
+  const stale=HI.rows.filter(r=>r.state!=='unchanged').length;
+  $('#hist-foot').innerHTML = `<b>${n.toLocaleString()}</b> selected · ${HI.rows.length.toLocaleString()} remembered`
+    + (stale ? ` · ${stale.toLocaleString()} changed or gone` : '');
+  b.disabled = !n || HI.running;
+  b.title = HI.running ? 'A run is in progress — the history can be changed when it ends.' : '';
+  if(!n){ b.classList.remove('arm'); b.textContent='Forget selected'; delete b.dataset.armed; }
+}
+function histLoad(){
+  const real=!!(window.pywebview && window.pywebview.api.history_entries);
+  $('#hist-lead').textContent='Reading the history…';
+  const done=r=>{
+    HI.rows=(r&&r.rows)||[]; HI.running=!!(r&&r.running);
+    const live=new Set(HI.rows.map(x=>x.path));
+    [...HI.picked].forEach(p=>{ if(!live.has(p)) HI.picked.delete(p); });
+    $('#hist-lead').textContent = (HI.running
+        ? 'A run is in progress, so the history can be read but not changed until it ends. ' : '')
+      + 'A remembered file is skipped on the next run while it is unchanged. Forget a file '
+      + 'and the next run checks it again: one still at its tier is left alone again, and '
+      + 'one VTC already encoded is still recognised by its own stamp, so forgetting never '
+      + 'forces an encode by itself.';
+    histRender();
+  };
+  if(!real){ done({rows:histMock()}); return; }
+  Promise.resolve(window.pywebview.api.history_entries()).then(done).catch(()=>done({rows:[]}));
+}
+function histOpen(){
+  shutSheet('#adv-sheet');                 // two sheets never stack; Done hands back
+  HI.picked.clear(); $('#hist-q').value='';
+  openSheet('#hist-sheet'); histLoad();
+}
+function histClose(){
+  shutSheet('#hist-sheet');
+  if(typeof openAdvSection==='function') openAdvSection('ignore');
+  advHistoryInfo();
+}
+$('#adv-hist-view').onclick=histOpen;
+$('#hist-done').onclick=histClose;
+$('#hist-sheet').onclick=e=>{ if(e.target===$('#hist-sheet')) histClose(); };
+$('#hist-q').oninput=histRender;
+document.querySelectorAll('[data-hpick]').forEach(b=>b.onclick=()=>{
+  const k=b.dataset.hpick;
+  if(k==='none') HI.picked.clear();
+  else (k==='stale' ? HI.rows.filter(r=>r.state!=='unchanged') : histShown())
+         .forEach(r=>HI.picked.add(r.path));
+  histRender();
+});
+// Arms on the first click, acts on the second — the same idiom as Clear history.
+$('#hist-forget').onclick=()=>{
+  const b=$('#hist-forget'), n=HI.picked.size; if(!n) return;
+  if(!b.dataset.armed){
+    b.dataset.armed='1'; b.classList.add('arm');
+    b.textContent=`Yes, forget ${n.toLocaleString()}`;
+    clearTimeout(HI._armT);
+    HI._armT=setTimeout(()=>{ delete b.dataset.armed; b.classList.remove('arm'); b.textContent='Forget selected'; }, 4000);
+    return;
+  }
+  clearTimeout(HI._armT); delete b.dataset.armed; b.classList.remove('arm'); b.textContent='Forget selected';
+  const paths=[...HI.picked];
+  if(!(window.pywebview && window.pywebview.api.forget_history)){
+    HI.rows=HI.rows.filter(r=>!HI.picked.has(r.path)); HI.picked.clear(); histRender(); return;
+  }
+  Promise.resolve(window.pywebview.api.forget_history(paths)).then(r=>{
+    if(r && r.error){ $('#hist-lead').textContent=r.error; return; }
+    HI.picked.clear(); histLoad();
+  }).catch(()=>{});
+};
+
 function advToForm(){                                  // ADV -> controls
   [['#adv-floor','floor'],['#adv-tol','tol'],['#adv-hevc-hd','hevcHd'],
    ['#adv-hevc-4k','hevc4k'],['#adv-hevc-8k','hevc8k'],
@@ -7013,7 +7164,7 @@ $('#r-log').onclick=()=>{
 };
 addEventListener('keydown',e=>{
   if(e.key!=='Escape') return;
-  shutSheet('#confirm-sheet'); shutSheet('#report-sheet'); shutSheet('#big-sheet'); shutSheet('#adv-sheet'); shutSheet('#compat-sheet'); shutSheet('#about-sheet');
+  shutSheet('#confirm-sheet'); shutSheet('#report-sheet'); shutSheet('#big-sheet'); shutSheet('#adv-sheet'); shutSheet('#compat-sheet'); shutSheet('#about-sheet'); shutSheet('#hist-sheet');
   // Escape on the AV1 sheet means "carry on with what I chose" — the same as
   // clicking away — but it still has to release whatever was waiting behind it.
   if($('#av1-sheet').classList.contains('on')){ shutSheet('#av1-sheet'); av1Done(); }
