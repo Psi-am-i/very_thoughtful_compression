@@ -19,9 +19,16 @@ setTimeout(()=>{
   ck('all three in-flight files show as processing', proc.sort(), ['a.mkv','b.mkv','c.mkv']);
   ck('each row carries its own percentage',
      rows.filter(r=>/processing · \d+%/.test(r.textContent)).length, 3);
-  ck('headline names the count', /Encoding 3 files/.test($('#pg-cur-n').textContent), true);
-  ck('per-file bar tracks the SLOWEST (the one being waited on)',
-     $('#pg-cur-f').style.width, '10%');
+  // Each worker's encoder numbers land on its OWN row. There used to be one shared
+  // line above the list, which two workers overwrote in turn every frame.
+  w.pgFile('a.mkv', 0.12, {fps:'108', bitrate:'8000', speed:'3.6x'});
+  w.pgFile('c.mkv', 0.80, {fps:'41', bitrate:'2500', speed:'1.4x'});
+  const rowOf=n=>[...d.querySelectorAll('#pg-recent .pg-r')].find(r=>r.querySelector('span').textContent===n);
+  const statsOf=n=>{ const s=rowOf(n).querySelector('.pg-r-s'); return s ? s.textContent : ''; };
+  ck('a.mkv row shows its own numbers', statsOf('a.mkv'), '108 fps · 8.0 Mbps · 3.6×');
+  ck('c.mkv row shows its own numbers', statsOf('c.mkv'), '41 fps · 2.5 Mbps · 1.4×');
+  ck('a row updates its percentage in place', /processing · 12%/.test(rowOf('a.mkv').textContent), true);
+  ck('the shared single-file line is gone', !!$('#pg-stats') || !!$('#pg-cur-n'), false);
   // one finishes: it leaves the flight, the others stay
   w.pgDone1({f:'b.mkv', t:'ok'});
   const rows2=[...d.querySelectorAll('#pg-recent .pg-r')];

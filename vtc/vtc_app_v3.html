@@ -261,8 +261,8 @@ body{
 .brow-id{display:flex;flex-direction:column;gap:5px;justify-self:start;min-width:0}
 .brow-caps{display:flex;align-items:baseline;gap:8px;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;min-width:0}
-.brow-caps .rig-l{font-size:10.5px}
-.brow-caps .rig-v{font-size:12.5px}
+.brow-caps .rig-l{font-size:8.5px;letter-spacing:.16em}
+.brow-caps .rig-v{font-size:10px}
 .cap-sep{color:var(--ink-3);opacity:.6}
 
 .brow-left{display:flex;flex-direction:column;gap:3px;justify-self:start}
@@ -288,7 +288,9 @@ body{
 .brow-source{display:flex;align-items:center;gap:12px}
 .brow-sys{display:flex;align-items:center;gap:12px;padding-left:16px;
   border-left:1px solid var(--rule)}
-.mode-zone{justify-self:center}
+/* mode bar with the encoders line centred beneath it */
+.mode-zone{justify-self:center;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}
+.mode-zone .brow-caps{max-width:100%}
 .readout{font-family:'IBM Plex Mono',monospace;font-size:13.5px;color:var(--ink-2);text-align:right;line-height:1.6}
 .readout b{color:var(--ink);font-weight:600}
 .readout.slid{animation:slideIn .6s cubic-bezier(.2,.8,.3,1) both}
@@ -366,10 +368,10 @@ body{
    With the stage itself clipping, a long question (Quality, Frame size) on a short
    window pushed Confirm under the preview deck where it could not be reached. */
 .stage-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
-  display:flex;flex-direction:column;scrollbar-width:thin}
+  display:flex;flex-direction:column;scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
 
 .q-title{font-size:34px;font-weight:600;letter-spacing:-.022em;line-height:1.16}
-.q-sub{margin-top:9px;font-size:17px;color:var(--ink-2);line-height:1.5;max-width:60ch}
+.q-sub{margin-top:9px;font-size:17px;color:var(--ink-2);line-height:1.5;max-width:74ch}
 
 .keys{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 14px;flex:0 0 auto}
 .keys[hidden]{display:none}
@@ -506,15 +508,16 @@ body{
 /* ── source control in the brow ─────────────────────────── */
 .src{
   display:flex;align-items:center;gap:7px;cursor:pointer;
-  font-family:'IBM Plex Mono',monospace;padding:5px 8px;margin-left:auto;
+  font-family:'IBM Plex Mono',monospace;padding:0 9px;height:32px;margin-left:auto;
   background:linear-gradient(180deg,var(--paper-hi),var(--paper-3));
   border:1px solid var(--rule);border-radius:var(--r);
   box-shadow:0 1px 0 var(--hl) inset,0 1px 2px var(--sh);
 }
 .src:hover{background:linear-gradient(180deg,var(--paper-lift),var(--paper-6))}
-.src-l{font-size:11.5px;letter-spacing:.2em;color:var(--ink-3)}
-.src-v{font-size:16px;font-weight:600;color:var(--ink);letter-spacing:.01em;
-  max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src-l{font-size:10.5px;letter-spacing:.2em;color:var(--ink-3)}
+.src-v{font-size:13px;font-weight:600;color:var(--ink);letter-spacing:.01em;
+  max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src-v[hidden]{display:none}
 .src-c{width:8px;height:5px;fill:none;stroke:var(--ink-2);stroke-width:1.4;flex:0 0 auto}
 .rig{font-size:12.5px;color:var(--ink-3);letter-spacing:.04em;text-align:right;margin-top:4px}
 .rig b{color:var(--ink-2);font-weight:600}
@@ -616,7 +619,8 @@ body{
   background:linear-gradient(180deg,var(--paper-hi),var(--paper-4));
   box-shadow:0 1px 0 var(--hl) inset,0 1px 2px var(--sh)}
 .mode-b{font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:600;letter-spacing:.1em;
-  text-transform:uppercase;padding:6px 12px;border:0;border-left:1px solid var(--rule);
+  text-transform:uppercase;padding:0 12px;height:30px;display:inline-flex;align-items:center;
+  border:0;border-left:1px solid var(--rule);
   background:none;color:var(--ink-3);cursor:pointer;transition:color .15s,background .15s}
 .mode-b:first-child{border-left:0}
 .mode-b:hover:not(.on){color:var(--ink)}
@@ -1460,14 +1464,11 @@ body{
 .pg-bar{height:9px;background:var(--track);border-radius:5px;overflow:hidden}
 .pg-bar.sm{height:5px}
 .pg-bar-f{height:100%;width:0;background:var(--accent);transition:width .3s ease}
-.pg-cur{margin-top:18px}
-.pg-cur-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:6px}
-.pg-cur-n{font-size:14px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;
-  white-space:nowrap;font-family:'IBM Plex Mono',monospace;min-width:0}
-.pg-stats{font-size:12.5px;color:var(--ink-3);white-space:nowrap;flex:0 0 auto;letter-spacing:.02em}
+/* nothing in this sheet is wider than the sheet; a long filename ellipsises */
+#progress-sheet .sheet-b{overflow-x:hidden}
 /* the flight-strip: upcoming files above, the processing file pinned in the
    middle, processed files below. Dense, no dividers between rows. */
-.pg-recent{margin-top:14px;height:38vh;overflow:auto;font-family:'IBM Plex Mono',monospace;font-size:11.5px;
+.pg-recent{margin-top:18px;height:38vh;overflow-y:auto;overflow-x:hidden;font-family:'IBM Plex Mono',monospace;font-size:11.5px;
   scrollbar-width:thin;position:relative}
 /* "Stop now", once armed: it is about to discard work, so it says so in the
    accent colour rather than looking like the neutral button beside it. */
@@ -1482,6 +1483,9 @@ body{
 .pg-r.cur{color:var(--ink);font-weight:700;padding:5px 8px;margin:2px 0;border-radius:3px;
   background:rgba(232,84,31,.10);box-shadow:inset 2px 0 0 var(--accent)}
 .pg-r.cur .pg-r-t{color:var(--accent);font-weight:700}
+/* an in-flight row's own encoder numbers, after its % — read as data, not a status */
+.pg-r-s{margin-left:12px;text-transform:none;letter-spacing:.02em;font-size:11px;
+  font-weight:500;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .pg-r.done .pg-r-t{color:var(--ink-3)} .pg-r.done .pg-r-t.err,.pg-r.done .pg-r-t.warn{color:var(--accent)}
 .pg-more{text-align:center;color:var(--ink-3);font-size:10px;letter-spacing:.12em;
   text-transform:uppercase;padding:5px 0}
@@ -1849,15 +1853,13 @@ body{
              request; renderQualityRig() no-ops safely when #rig-q is absent.)
              Kept to a single row so IDENTITY stays a tidy two-line block and
              the brow never grows to a second shelf. -->
-        <div class="brow-caps">
-          <span class="rig-l">Encoders</span>
-          <span class="rig-v" id="rig-v">Soft <b>ffmpeg</b> · Hard <b>detecting…</b></span>
-        </div>
       </div>
 
       <!-- MODE — the primary navigation: swaps what the whole window is FOR. The
            labels are Compression · Utilities · Folder Actions; the ids/data-modes
-           (compress/utils/watch) are unchanged so existing behaviour keeps working. -->
+           (compress/utils/watch) are unchanged so existing behaviour keeps working.
+           The encoders line sits under it, small, so the wordmark has the left
+           zone to itself. -->
       <div class="mode-zone">
         <div class="mode-seg" id="mode-seg" role="tablist" aria-label="Mode">
           <button class="mode-b on" data-mode="compress" role="tab" aria-selected="true">Compression</button>
@@ -1870,6 +1872,10 @@ body{
                   title="Designed, not yet working — the screens are here to look at, but nothing runs yet."
                   >Folder Actions <span class="mode-soon">soon</span></button>
         </div>
+        <div class="brow-caps">
+          <span class="rig-l">Encoders</span>
+          <span class="rig-v" id="rig-v">Soft <b>ffmpeg</b> · Hard <b>detecting…</b></span>
+        </div>
       </div>
 
       <div class="brow-right">
@@ -1878,7 +1884,8 @@ body{
           <div class="readout" id="readout">
             <button class="src" id="src" title="Change source folder">
               <span class="src-l">SOURCE</span>
-              <span class="src-v" id="src-v">/Volumes/NAS/Movies</span>
+              <span class="src-v" id="src-v" hidden>/Volumes/NAS/Movies</span>
+              <span class="src-v" id="src-d">…/NAS/Movies</span>
               <svg viewBox="0 0 10 6" class="src-c"><path d="M1 1 L5 5 L9 1"></path></svg>
             </button>
           </div>
@@ -3110,13 +3117,9 @@ body{
         <div class="pg-pct mono" id="pg-pct">100%</div>
       </div>
       <div class="pg-bar"><div class="pg-bar-f" id="pg-overall" style="width: 100%;"></div></div>
-      <div class="pg-cur">
-        <div class="pg-cur-head">
-          <div class="pg-cur-n" id="pg-cur-n">Encoding · 7%</div>
-          <div class="pg-stats mono" id="pg-stats"></div>
-        </div>
-        <div class="pg-bar sm"><div class="pg-bar-f" id="pg-cur-f" style="width: 0px;"></div></div>
-      </div>
+      <!-- Each file in flight carries its own % · fps · Mbps · speed on its row below.
+           A single "current file" line above the list could only show one of them, so
+           with two workers it flipped between the two every frame. -->
       <div class="pg-recent" id="pg-recent"><div class="pg-r cur"><span title="Wings of Desire (1962).mkv  —  already at EXCELLENT target">Wings of Desire (1962).mkv</span><span class="pg-r-t ">processing</span></div><div class="pg-r done"><span title=" Fitzcarraldo (1955).mkv  —  9.2 → 5.2 GB"> Fitzcarraldo (1955).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="The Conversation (1998).mkv  —  already at EXCELLENT target">The Conversation (1998).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Andrei Rublev (1991).mkv  —  6.0 → 3.3 GB">Andrei Rublev (1991).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Tokyo Story (1984).mkv  —  6.5 → 3.2 GB">Tokyo Story (1984).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Barry Lyndon (1977).mkv  —  already at EXCELLENT target">Barry Lyndon (1977).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Solaris (1970).mkv  —  7.1 → 3.1 GB">Solaris (1970).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Aguirre (1963).mkv  —  9.2 → 5.4 GB">Aguirre (1963).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Come and See (1956).mkv  —  7.2 → 3.6 GB">Come and See (1956).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="In the Mood for Love (1949).mkv  —  5.9 → 2.5 GB">In the Mood for Love (1949).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Paris, Texas (1992).mkv  —  already at EXCELLENT target">Paris, Texas (1992).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Le Samouraï (1985).mkv  —  already at EXCELLENT target">Le Samouraï (1985).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Stalker (1978).mkv  —  subtitles written as sidecar .srt">Stalker (1978).mkv</span><span class="pg-r-t ">note</span></div><div class="pg-r done"><span title="Chungking Express (1971).mkv  —  6.4 → 4.0 GB">Chungking Express (1971).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="The Third Man (1964).mkv  —  already at EXCELLENT target">The Third Man (1964).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Wings of Desire (1957).mkv  —  4.7 → 2.8 GB">Wings of Desire (1957).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title=" Fitzcarraldo (1950).mkv  —  2.8 → 1.6 GB"> Fitzcarraldo (1950).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="The Conversation (1993).mkv  —  already at EXCELLENT target">The Conversation (1993).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Andrei Rublev (1986).mkv  —  already at EXCELLENT target">Andrei Rublev (1986).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Tokyo Story (1979).mkv  —  H.265 source · remuxed to MP4">Tokyo Story (1979).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Barry Lyndon (1972).mkv  —  6.6 → 2.5 GB">Barry Lyndon (1972).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Solaris (1965).mkv  —  7.5 → 4.1 GB">Solaris (1965).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Aguirre (1958).mkv  —  8.4 → 3.0 GB">Aguirre (1958).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Come and See (1951).mkv  —  6.5 → 3.4 GB">Come and See (1951).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="In the Mood for Love (1994).mkv  —  7.4 → 3.3 GB">In the Mood for Love (1994).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Paris, Texas (1987).mkv  —  2.3 → 1.4 GB">Paris, Texas (1987).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Le Samouraï (1980).mkv  —  8.4 → 3.4 GB">Le Samouraï (1980).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Stalker (1973).mkv  —  already at EXCELLENT target">Stalker (1973).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Chungking Express (1966).mkv  —  already at EXCELLENT target">Chungking Express (1966).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="The Third Man (1959).mkv  —  3.0 → 1.6 GB">The Third Man (1959).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Wings of Desire (1952).mkv  —  5.7 → 2.9 GB">Wings of Desire (1952).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title=" Fitzcarraldo (1995).mkv  —  6.8 → 3.1 GB"> Fitzcarraldo (1995).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="The Conversation (1988).mkv  —  5.2 → 2.4 GB">The Conversation (1988).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Andrei Rublev (1981).mkv  —  9.0 → 4.9 GB">Andrei Rublev (1981).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Tokyo Story (1974).mkv  —  H.265 source · remuxed to MP4">Tokyo Story (1974).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Barry Lyndon (1967).mkv  —  2.1 → 1.3 GB">Barry Lyndon (1967).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Solaris (1960).mkv  —  8.3 → 3.2 GB">Solaris (1960).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Aguirre (1953).mkv  —  source bitrate unprobeable · tier target used">Aguirre (1953).mkv</span><span class="pg-r-t warn">warn</span></div><div class="pg-r done"><span title="Come and See (1996).mkv  —  already at EXCELLENT target">Come and See (1996).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="In the Mood for Love (1989).mkv  —  4.1 → 1.6 GB">In the Mood for Love (1989).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Paris, Texas (1982).mkv  —  already at EXCELLENT target">Paris, Texas (1982).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Le Samouraï (1975).mkv  —  4.6 → 2.0 GB">Le Samouraï (1975).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Stalker (1968).mkv  —  1.7 → 0.8 GB">Stalker (1968).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Chungking Express (1961).mkv  —  H.265 source · remuxed to MP4">Chungking Express (1961).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="The Third Man (1954).mkv  —  5.5 → 3.5 GB">The Third Man (1954).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Wings of Desire (1997).mkv  —  subtitles written as sidecar .srt">Wings of Desire (1997).mkv</span><span class="pg-r-t ">note</span></div><div class="pg-r done"><span title=" Fitzcarraldo (1990).mkv  —  2.8 → 1.4 GB"> Fitzcarraldo (1990).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="The Conversation (1983).mkv  —  9.5 → 3.5 GB">The Conversation (1983).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Andrei Rublev (1976).mkv  —  9.0 → 3.2 GB">Andrei Rublev (1976).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Tokyo Story (1969).mkv  —  2.1 → 1.1 GB">Tokyo Story (1969).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Barry Lyndon (1962).mkv  —  7.0 → 4.3 GB">Barry Lyndon (1962).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Solaris (1955).mkv  —  6.1 → 2.1 GB">Solaris (1955).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Aguirre (1998).mkv  —  H.265 source · remuxed to MP4">Aguirre (1998).mkv</span><span class="pg-r-t ">left alone</span></div><div class="pg-r done"><span title="Come and See (1991).mkv  —  6.8 → 3.4 GB">Come and See (1991).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="In the Mood for Love (1984).mkv  —  9.2 → 3.5 GB">In the Mood for Love (1984).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Paris, Texas (1977).mkv  —  subtitles written as sidecar .srt">Paris, Texas (1977).mkv</span><span class="pg-r-t ">note</span></div><div class="pg-r done"><span title="Le Samouraï (1970).mkv  —  3.9 → 1.8 GB">Le Samouraï (1970).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Stalker (1963).mkv  —  4.4 → 1.6 GB">Stalker (1963).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="Chungking Express (1956).mkv  —  2.8 → 1.5 GB">Chungking Express (1956).mkv</span><span class="pg-r-t ">done</span></div><div class="pg-r done"><span title="The Third Man (1949).mkv  —  8.6 → 3.7 GB">The Third Man (1949).mkv</span><span class="pg-r-t ">done</span></div></div>
     </div>
     <!-- Two ways out. "After current" is the safe one: the files already encoding
@@ -6318,12 +6321,11 @@ function pgStart(total, est, queue){
   const preparing = !total;                    // total unknown yet -> still scanning
   PG={total:total||0, done:0, t0:Date.now(), remaining:(est||0), curFrac:0, anchored:false, timer:null, _rt:null,
       spf:0, spf0:(est&&total)?est/total:0, lastDone:Date.now(), sinceAnchor:0, etaFromEngine:false,
-      queue:queue||[], tags:{}, curName:'', flight:{}, lastIdx:0, userScroll:false, _scrollT:null};
+      queue:queue||[], tags:{}, curName:'', flight:{}, stats:{}, lastIdx:0, userScroll:false, _scrollT:null};
   $('#pg-total').textContent = preparing ? '…' : PG.total.toLocaleString();
   $('#pg-done').textContent='0'; $('#pg-pct').textContent = preparing ? '' : '0%';
-  $('#pg-overall').style.width='0'; $('#pg-cur-f').style.width='0';
-  $('#pg-cur-n').textContent = preparing ? 'Checking each file to build the list…' : 'Starting…';
-  $('#pg-stats').textContent=''; $('#pg-recent').innerHTML=''; $('#pg-recalc').style.opacity='0';
+  $('#pg-overall').style.width='0';
+  $('#pg-recent').innerHTML=''; $('#pg-recalc').style.opacity='0';
   $('#pg-clock').innerHTML = est ? fmtClock(est) : (preparing ? '<span class="ba-busy" style="font-size:.34em">preparing…</span>' : 'estimating…');
   const cl=$('#pg-clock-l'); if(cl) cl.textContent = (!est && preparing) ? 'building the work list' : 'estimated time remaining';
   // With more than one worker there are several files IN FLIGHT, and a stop lets
@@ -6355,42 +6357,45 @@ function pgFile(name, frac, stats){
     PG.curName = name;
   }
   PG.curFrac=f;
-  // The per-file bar shows the LEAST advanced file in flight: it is the one the
-  // run is actually waiting on, and it never jumps backwards as others finish.
-  const inflight = Object.values(PG.flight);
-  const slowest = inflight.length ? Math.min(...inflight) : f;
-  $('#pg-cur-f').style.width=(slowest*100)+'%';
   // overall bar + % should include the current file's progress, not just whole files
   if(PG.total){ const op=(PG.done+f)/PG.total; $('#pg-overall').style.width=(op*100)+'%'; $('#pg-pct').textContent=Math.round(op*100)+'%'; }
-  let bits=[];
-  if(stats){
-    if(stats.fps && +stats.fps>0) bits.push(Math.round(+stats.fps)+' fps');
-    if(stats.bitrate){ const kb=parseFloat(stats.bitrate); if(kb>0) bits.push((kb/1000).toFixed(1)+' Mbps'); }
-    if(stats.speed && parseFloat(stats.speed)>0) bits.push(parseFloat(stats.speed).toFixed(1)+'× realtime');
+  // Each worker's numbers belong on its OWN row. Kept in PG.stats so a full re-render
+  // of the list (a file joining or leaving the flight) does not drop them.
+  if(name){
+    const bits=[];
+    if(stats){
+      if(stats.fps && +stats.fps>0) bits.push(Math.round(+stats.fps)+' fps');
+      if(stats.bitrate){ const kb=parseFloat(stats.bitrate); if(kb>0) bits.push((kb/1000).toFixed(1)+' Mbps'); }
+      if(stats.speed && parseFloat(stats.speed)>0) bits.push(parseFloat(stats.speed).toFixed(1)+'×');
+    }
+    if(bits.length) PG.stats[name]=bits.join(' · ');
+    // Update that row in place: re-rendering the whole strip on every progress frame
+    // from every worker would be needless churn, and would fight the user's scroll.
+    const box=$('#pg-recent');
+    const rows=box ? box.querySelectorAll(`.pg-r.cur[data-n="${encodeURIComponent(name)}"]`) : [];
+    rows.forEach(r=>{ const t=r.querySelector('.pg-r-t'); if(t) t.innerHTML=pgCurLabel(name); });
   }
-  const n = Object.keys(PG.flight).length;
-  $('#pg-cur-n').textContent = n > 1
-    ? `Encoding ${n} files · slowest ${Math.round(slowest*100)}%`
-    : (frac!=null ? `Encoding · ${Math.round(f*100)}%` : 'Working…');
-  // These stats belong to whichever worker just reported. With one file in flight
-  // that is unambiguous; with several it silently flips between them, so say whose
-  // they are rather than letting two encodes look like one set of numbers.
-  const who = (n > 1 && name) ? (name.length > 30 ? name.slice(0,29)+'…' : name) + '  ·  ' : '';
-  $('#pg-stats').textContent = who + bits.join('  ·  ');
   // NB: do NOT re-anchor the ETA here — pgTick counts it down and re-anchors on a
   // timer. Re-anchoring every progress frame is what made the clock bounce.
+}
+// The label on an in-flight row: its own progress, then its own encoder numbers.
+function pgCurLabel(name){
+  const fl = PG.flight ? PG.flight[name] : undefined;
+  const st = PG.stats ? PG.stats[name] : '';
+  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  return (fl!==undefined ? `processing · ${Math.round(fl*100)}%` : 'processing')
+    + (st ? `<span class="pg-r-s">${esc(st)}</span>` : '');
 }
 function pgDone1(row){
   // update the smoothed seconds-per-file from how long THIS file actually took
   const now=Date.now(); const dt=(now-(PG.lastDone||PG.t0))/1000; PG.lastDone=now;
   if(dt>0.05) PG.spf = PG.spf>0 ? 0.3*dt + 0.7*PG.spf : dt;     // EMA (0.3 new / 0.7 history)
-  if(row && row.f) delete PG.flight[row.f];      // it is no longer in flight
+  if(row && row.f){ delete PG.flight[row.f]; delete PG.stats[row.f]; }   // no longer in flight
   PG.done++; PG.curFrac=0;
   $('#pg-done').textContent=PG.done.toLocaleString();
   const frac=PG.total?PG.done/PG.total:0;
   $('#pg-overall').style.width=(frac*100)+'%';
   $('#pg-pct').textContent=Math.round(frac*100)+'%';
-  $('#pg-cur-f').style.width='0'; $('#pg-stats').textContent='';
   PG.sinceAnchor=0; if(!PG.etaFromEngine) pgRecalcETA(true);   // mock fallback; real app uses engine ETA
   if(row) PG.tags[row.f]={t:row.t, sev:row.sev, star:!!row.star, detail:row.detail||row.d||''};
   pgRenderList();
@@ -6399,16 +6404,15 @@ function pgDone1(row){
 // processed files below. Windowed (so thousands stay cheap) with "+N more" caps.
 function pgRowHTML(name, kind){
   const t=PG.tags[name];
-  const fl = PG.flight ? PG.flight[name] : undefined;
-  const esc=s=>(s||'').replace(/"/g,'&quot;');
-  const label = kind==='cur'
-      ? (fl!==undefined ? `processing · ${Math.round(fl*100)}%` : 'processing')
+  const esc=s=>(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const label = kind==='cur' ? pgCurLabel(name)
       : kind==='up' ? 'queued'
     : (t ? (t.t==='ok'?'done':t.t==='skip'?'left alone':t.sev==='err'?'error':t.sev==='warn'?'warn':'note') : 'done');
   const cls = t ? (t.sev==='err'?'err':t.sev==='warn'?'warn':'') : '';
   const star = (t && t.star) ? '*' : '';
   const title = esc(name + (t&&t.detail ? '  —  '+t.detail : ''));
-  return `<div class="pg-r ${kind}"><span title="${title}">${name}</span><span class="pg-r-t ${cls}">${label}${star}</span></div>`;
+  // data-n lets a progress frame find this row without re-rendering the strip
+  return `<div class="pg-r ${kind}" data-n="${encodeURIComponent(name)}"><span title="${title}">${esc(name)}</span><span class="pg-r-t ${cls}">${label}${star}</span></div>`;
 }
 // The queue arrives in chunks (the whole list in one call would be a huge string).
 // Append and re-render: once the run is past the first chunk the strip needs the
@@ -7709,6 +7713,21 @@ window.pvSetSampleName = pvSetSampleName;
   sync();
   new MutationObserver(sync).observe(src, {childList:true, characterData:true, subtree:true});
 })();
+// The brow's source pill shows the END of the path. Truncated from the right, every
+// folder under one share read the same ("/Volumes/RAID/Stash/Fi…"), so a run on a
+// sibling folder looked like a re-run of the one before. #src-v keeps the full path
+// (the bridge writes it there and other readouts read it); #src-d is what is shown.
+(function(){
+  const src=$('#src-v'), disp=$('#src-d'), btn=$('#src'); if(!src||!disp) return;
+  const sync=()=>{
+    const v=(src.textContent||'').trim();
+    const p=v.replace(/[\\/]+$/,'').split(/[\\/]/).filter(Boolean);
+    disp.textContent = !v ? '—' : p.length>2 ? '…/'+p.slice(-2).join('/') : v;
+    if(btn) btn.title = v && v!=='—' ? v+' — click to change' : 'Change source folder';
+  };
+  sync();
+  new MutationObserver(sync).observe(src, {childList:true, characterData:true, subtree:true});
+})();
 // The tier previews are five-second samples encoded in H.265 (H.264 on Windows,
 // where the webview has no HEVC decoder) whatever OUTPUT codec the run is set to
 // — the preview worker takes a codec of its own. So the panels are not AV1, and
@@ -8392,6 +8411,7 @@ function uPgInFlight(r){
   // an entry the strip still pins the right row (it falls back to the queue
   // position) and prints a plain "processing", which is all we actually know.
   if(PG && PG.flight) delete PG.flight[r.f];
+  if(PG && PG.stats) delete PG.stats[r.f];
   pgRenderList();
 }
 window.__vtcUtilFixDone = (r)=>{
