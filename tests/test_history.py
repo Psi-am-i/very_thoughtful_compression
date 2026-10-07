@@ -53,3 +53,28 @@ def test_forget_drops_the_file_and_refuses_during_a_run():
     res = api.forget_history([kept])
     assert res == {"removed": 1, "entries": 2}
     assert kept not in [row["path"] for row in api.history_entries()["rows"]]
+
+
+def test_rows_judged_against_the_current_settings():
+    # An entry only skips under the signature it was written with: a tier change
+    # makes every unchanged file "other", and the list must not claim otherwise.
+    src = Path(tempfile.mkdtemp())
+    a, b = src / "a.mp4", src / "b.mp4"
+    a.write_bytes(b"a" * 100)
+    b.write_bytes(b"b" * 100)
+    answers = {"codec": 1, "quality": 3, "resize": 0, "saving": 2, "encoder": 1,
+               "dest": 1, "ignore": 0, "adv": {}}
+    now = webapp.build_config(src, answers)
+    other = webapp.build_config(src, dict(answers, quality=0))
+    assert now.settings_signature() != other.settings_signature()
+    Ledger(now).add(Ledger(now).key(a))
+    Ledger(other).add(Ledger(other).key(b))
+    api = webapp.Api()
+    api._src = src
+    judged = api.history_entries(answers)
+    assert judged["judged"] is True
+    assert {r["rel"]: r["state"] for r in judged["rows"]} == {"a.mp4": "skip", "b.mp4": "other"}
+    plain = api.history_entries()
+    assert plain["judged"] is False
+    assert {r["state"] for r in plain["rows"]} == {"unchanged"}
+    assert api.history_info()["entries"] == 2

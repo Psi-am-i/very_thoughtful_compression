@@ -5007,7 +5007,7 @@ function advHistoryInfo(){
 const HI = { rows: [], picked: new Set(), running: false };
 const HI_SHOW = 400;                       // rows painted at once; the filter narrows
 function histMock(){
-  const st=['unchanged','unchanged','unchanged','changed','missing'];
+  const st=['skip','skip','other','changed','missing'];
   return Array.from({length:37},(_,i)=>{
     const rel=(i%3?'1080p/':'')+['Andor S01E','Chernobyl S01E','The Bear S02E'][i%3]+String(i+1).padStart(2,'0')+'.mkv';
     return {path:'/Volumes/NAS/Movies/'+rel, rel, name:rel.split('/').pop(),
@@ -5027,7 +5027,8 @@ function histRender(){
   } else if(!shown.length){
     list.innerHTML=`<div class="sw-empty">No remembered file matches that filter.</div>`;
   } else {
-    const label={unchanged:'remembered', changed:'changed since', missing:'no longer there'};
+    const label={skip:'skipped next run', other:'other settings', unchanged:'remembered',
+                 changed:'changed since', missing:'no longer there'};
     list.innerHTML = shown.slice(0,HI_SHOW).map(r=>{
       const on=HI.picked.has(r.path);
       return `<div class="sw-row${on?' on':''}" data-p="${encodeURIComponent(r.path)}">`
@@ -5049,7 +5050,7 @@ function histRender(){
 }
 function histFoot(){
   const n=HI.picked.size, b=$('#hist-forget');
-  const stale=HI.rows.filter(r=>r.state!=='unchanged').length;
+  const stale=HI.rows.filter(r=>r.state==='changed'||r.state==='missing').length;
   $('#hist-foot').innerHTML = `<b>${n.toLocaleString()}</b> selected · ${HI.rows.length.toLocaleString()} remembered`
     + (stale ? ` · ${stale.toLocaleString()} changed or gone` : '');
   b.disabled = !n || HI.running;
@@ -5061,18 +5062,27 @@ function histLoad(){
   $('#hist-lead').textContent='Reading the history…';
   const done=r=>{
     HI.rows=(r&&r.rows)||[]; HI.running=!!(r&&r.running);
+    const nSkip=HI.rows.filter(x=>x.state==='skip').length;
     const live=new Set(HI.rows.map(x=>x.path));
     [...HI.picked].forEach(p=>{ if(!live.has(p)) HI.picked.delete(p); });
     $('#hist-lead').textContent = (HI.running
         ? 'A run is in progress, so the history can be read but not changed until it ends. ' : '')
-      + 'A remembered file is skipped on the next run while it is unchanged. Forget a file '
-      + 'and the next run checks it again: one still at its tier is left alone again, and '
-      + 'one VTC already encoded is still recognised by its own stamp, so forgetting never '
-      + 'forces an encode by itself.';
+      + (r && r.judged
+          ? `With the choices you have made, ${nSkip.toLocaleString()} of these would be skipped on the next run. `
+            + 'An entry made under other settings, or for a file changed since, skips nothing. '
+          : 'Finish the walkthrough to see which of these the next run would skip: an entry only '
+            + 'counts under the settings it was made with. ')
+      + 'Forget a file and the next run checks it again: one still at its tier is left alone '
+      + 'again, and one VTC already encoded is still recognised by its own stamp, so forgetting '
+      + 'never forces an encode by itself.';
     histRender();
   };
-  if(!real){ done({rows:histMock()}); return; }
-  Promise.resolve(window.pywebview.api.history_entries()).then(done).catch(()=>done({rows:[]}));
+  if(!real){ done({rows:histMock(), judged:true}); return; }
+  // The current choices decide which entries still skip anything — passed the same
+  // way the software picker passes them, and only once every question is answered.
+  const complete = M.every(x=>answers[x.id]!==undefined);
+  const cur = complete ? Object.assign({adv: window.ADV||{}, outputDir: window.__outputDir||''}, answers) : null;
+  Promise.resolve(window.pywebview.api.history_entries(cur)).then(done).catch(()=>done({rows:[]}));
 }
 function histOpen(){
   shutSheet('#adv-sheet');                 // two sheets never stack; Done hands back
@@ -5091,7 +5101,7 @@ $('#hist-q').oninput=histRender;
 document.querySelectorAll('[data-hpick]').forEach(b=>b.onclick=()=>{
   const k=b.dataset.hpick;
   if(k==='none') HI.picked.clear();
-  else (k==='stale' ? HI.rows.filter(r=>r.state!=='unchanged') : histShown())
+  else (k==='stale' ? HI.rows.filter(r=>r.state==='changed'||r.state==='missing') : histShown())
          .forEach(r=>HI.picked.add(r.path));
   histRender();
 });
@@ -5315,7 +5325,11 @@ function advBind(){                                    // controls -> ADV
     }
     clearTimeout(armClear); armClear=null; btn.textContent='Clear history';
     try {
-      Promise.resolve(window.pywebview.api.clear_history()).then(()=>advHistoryInfo()).catch(()=>{});
+      Promise.resolve(window.pywebview.api.clear_history()).then(r=>{
+        // Refused during a run: say so, rather than a button that seems to do nothing.
+        if(r && r.error){ $('#adv-hist-n').textContent = r.error; return; }
+        advHistoryInfo();
+      }).catch(()=>{});
     } catch(e){}
   };
 }
@@ -7164,7 +7178,8 @@ $('#r-log').onclick=()=>{
 };
 addEventListener('keydown',e=>{
   if(e.key!=='Escape') return;
-  shutSheet('#confirm-sheet'); shutSheet('#report-sheet'); shutSheet('#big-sheet'); shutSheet('#adv-sheet'); shutSheet('#compat-sheet'); shutSheet('#about-sheet'); shutSheet('#hist-sheet');
+  shutSheet('#confirm-sheet'); shutSheet('#report-sheet'); shutSheet('#big-sheet'); shutSheet('#adv-sheet'); shutSheet('#compat-sheet'); shutSheet('#about-sheet');
+  if($('#hist-sheet').classList.contains('on')) histClose();   // back to Settings, as Done does
   // Escape on the AV1 sheet means "carry on with what I chose" — the same as
   // clicking away — but it still has to release whatever was waiting behind it.
   if($('#av1-sheet').classList.contains('on')){ shutSheet('#av1-sheet'); av1Done(); }

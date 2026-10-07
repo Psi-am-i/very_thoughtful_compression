@@ -1249,7 +1249,9 @@ class Api:
         if self._src is None:
             return {"entries": 0, "path": ""}
         led = pipeline.Ledger(RunConfig(src=self._src, ledger_enabled=True))
-        return {"entries": led.count(), "path": str(led.path or "")}
+        # Files, not lines: one file done under two settings is two lines, and the
+        # list this opens shows one row per file — the two numbers must agree.
+        return {"entries": len({e["path"] for e in led.entries()}), "path": str(led.path or "")}
 
     def clear_history(self):
         """Empty the processing history for the current folder, so every file is
@@ -1264,16 +1266,29 @@ class Api:
                  n, "y" if n == 1 else "ies", led.path)
         return {"cleared": n, "entries": 0, "path": str(led.path or "")}
 
-    def history_entries(self):
+    def history_entries(self, answers=None):
         """Every file the current folder's history remembers, one row per file.
 
-        `state` says whether the remembered file is still the one on disk: an entry
-        only skips a file whose path, size and timestamp all match, so "changed"
-        (replaced in place, or edited since) and "missing" rows are inert and kept
-        only as a record. `settings` names the tier · codec each entry was made under.
+        An entry skips a file only when its settings signature is the one the
+        current choices produce AND its path, size and timestamp still match. So
+        each row gets a `state`:
+          "skip"      — the next run with these settings skips it;
+          "other"     — the file is unchanged, but the entry was made under
+                        different settings, so the next run checks it again;
+          "changed"   — the file was replaced or edited since (inert record);
+          "missing"   — the file is gone (inert record).
+        Without complete `answers` there is no current signature to compare, and
+        "skip"/"other" collapse into "unchanged"; `judged` says which happened.
+        `settings` names the tier · codec each entry was made under.
         """
         if self._src is None:
             return {"error": "no folder", "rows": []}
+        sig = None
+        if answers:
+            try:
+                sig = build_config(self._src, answers).settings_signature()
+            except (ValueError, KeyError, TypeError) as e:
+                log.info("history_entries: no current signature (%s)", e)
         led = pipeline.Ledger(RunConfig(src=self._src, ledger_enabled=True))
         by_path: dict[str, dict] = {}
         for e in led.entries():
@@ -1281,14 +1296,21 @@ class Api:
             tag = " · ".join(e["sig"].split("|")[:2])
             if tag not in row["settings"]:
                 row["settings"].append(tag)
-            row["keys"].append((e["size"], e["mtime"]))
+            # "|sw" marks a file forced to software; it is the same settings otherwise
+            row["keys"].append((e["sig"].removesuffix("|sw"), e["size"], e["mtime"]))
 
         def _state(row):
             try:
                 st = os.stat(row["path"])
             except OSError:
                 return "missing"
-            return "unchanged" if (st.st_size, int(st.st_mtime)) in row["keys"] else "changed"
+            disk = (st.st_size, int(st.st_mtime))
+            same = [k for k in row["keys"] if (k[1], k[2]) == disk]
+            if not same:
+                return "changed"
+            if sig is None:
+                return "unchanged"
+            return "skip" if any(k[0] == sig for k in same) else "other"
 
         rows = list(by_path.values())
         # Stat in parallel: the history lives beside a library that is usually on a
@@ -1314,7 +1336,8 @@ class Api:
             out.append({"path": row["path"], "rel": rel, "name": p.name,
                         "state": state, "settings": row["settings"]})
         out.sort(key=lambda r: r["rel"].lower())
-        return {"rows": out, "path": str(led.path or ""), "running": bool(self._runs_active)}
+        return {"rows": out, "path": str(led.path or ""), "running": bool(self._runs_active),
+                "judged": sig is not None}
 
     def forget_history(self, paths):
         """Drop every history line for the given files, so the next run checks them
@@ -1332,7 +1355,7 @@ class Api:
             return {"error": f"could not rewrite the history: {e}"}
         log.info("processing history: forgot %d line(s) for %d file(s) in %s",
                  n, len(paths or []), led.path)
-        return {"removed": n, "entries": led.count()}
+        return {"removed": n, "entries": len({e["path"] for e in led.entries()})}
 
     # -- folder pick + fast scan -------------------------------------------------
     def _file_dialog(self, *args, **kwargs):
