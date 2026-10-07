@@ -362,6 +362,11 @@ body{
 /* auto, not hidden: on a short screen the well shrinks to its floor and the
    stage scrolls, so Confirm is always reachable rather than silently clipped */
 .stage{padding:24px 26px 20px;border-right:1px solid var(--rule);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+/* The question, its keys and the meters scroll; the commit row below them does not.
+   With the stage itself clipping, a long question (Quality, Frame size) on a short
+   window pushed Confirm under the preview deck where it could not be reached. */
+.stage-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+  display:flex;flex-direction:column;scrollbar-width:thin}
 
 .q-title{font-size:34px;font-weight:600;letter-spacing:-.022em;line-height:1.16}
 .q-sub{margin-top:9px;font-size:17px;color:var(--ink-2);line-height:1.5;max-width:60ch}
@@ -1929,6 +1934,7 @@ body{
 
     <div class="main">
       <section class="stage">
+        <div class="stage-scroll">
         <h1 class="q-title" id="title">What video codec should I use?</h1>
         <p class="q-sub" id="sub">The only choice that meaningfully changes file size. Every codec trades off size, quality and speed — older ones are worse at all three. For a given quality the codec doesn't change how it looks, only how big the file is and how long it takes to make. If your machine has a hardware encoder for a codec, it will be considerably faster than choosing a codec without hardware encoding.</p>
         <div class="keys" id="keys"><button class="key  " data-i="0">H.264 / AVC</button><button class="key  " data-i="1">H.265 / HEVC</button><button class="key  " data-i="2">AV1</button><button class="key  disabled" data-i="3">H.266 / VVC</button></div>
@@ -1943,6 +1949,7 @@ body{
      <div class="track"><div class="fill" data-f="Compat" style="width: 40%;"></div></div></div><div class="meter"><div class="ml"><span>Stream</span><b data-m="Stream">5</b></div>
      <div class="track"><div class="fill" data-f="Stream" style="width: 50%;"></div></div></div><div class="meter"><div class="ml"><span>Speed</span><b data-m="Speed">1</b></div>
      <div class="track"><div class="fill" data-f="Speed" style="width: 10%;"></div></div></div></div>
+        </div>
         <div class="commit">
           <button class="btn-commit" id="commit" disabled="">Confirm</button>
           <span class="hint" id="hint">Nothing armed</span>
@@ -4247,11 +4254,15 @@ function render(){
   syncForMachine();
   const q=M[step];
   // A readout step (IGNORE) has nothing to choose between — auto-arm it so the live
-  // readout and its Continue button show immediately, and suppress the option key
+  // readout and its Settings button show immediately, and suppress the option key
   // buttons, the meter row and the hint (there is no choice to arm, meter or hint at),
   // painting a neutral note in the well instead.
   const readout = !!q.readout;
   if(readout && armed===null) armed=0;
+  // Seeing the readout IS the acknowledgement: record it so the tooth fills and
+  // Start can light without a click on a button that has nothing to commit.
+  const ackNow = readout && answers[q.id]===undefined;
+  if(ackNow) answers[q.id]=0;
   $('#title').textContent=q.title;
   $('#sub').textContent=q.sub;
   const keysEl=$('#keys'), metersEl=$('#meters');
@@ -4284,6 +4295,7 @@ function render(){
   renderIgnoreExtra();
   renderPreviewCodecNote();
   drawRegions(); drawEstimate();
+  if(ackNow) gateStart();
 }
 // The DESTINATION question carries inline extras: "new folder" gets a target-folder
 // picker + a mirror/flat structure toggle right here; "archive" gets a one-line pointer
@@ -4450,10 +4462,8 @@ function renderIgnoreExtra(){
   } else {
     body = `<div class="ig-empty">Nothing is being ignored — every file in the folder is considered.</div>`;
   }
-  el.innerHTML = `<div class="ig-body">` + body
-    + `<div class="ig-act"><button class="de-btn" id="ig-goto">Change ignore settings</button></div></div>`;
-  const go=$('#ig-goto');
-  if(go) go.onclick=()=>{ if(typeof openAdvSection==='function') openAdvSection('ignore'); };
+  // The way into Settings is the step's own commit button (see commitLabel).
+  el.innerHTML = `<div class="ig-body">` + body + `</div>`;
 }
 // The plain-English readback of the live ignore rules — shared by the flow's IGNORE
 // extra and (in wording) the Advanced summary, so they can never contradict.
@@ -4533,13 +4543,17 @@ function readoutWell(){
 // "Update" only ever shows when the armed index actually differs from the saved one,
 // so the button never claims a change that isn't happening.
 function commitLabel(q, armedIdx){
-  if(q && q.readout) return 'Continue';
+  if(q && q.readout) return 'Change ignore settings';
   const saved = q ? answers[q.id] : undefined;
   if(saved===undefined) return 'Confirm';
   return (armedIdx===saved) ? 'Keep' : 'Update';
 }
 $('#commit').onclick=()=>{
   const q=M[step], oi=armed, was=answers[q.id];
+  // The IGNORE readout has nothing to confirm — it is acknowledged the moment it is
+  // shown (see render). Its one button is the useful action: edit the rules. It
+  // used to read "Continue" and, on the last step, visibly did nothing.
+  if(q.readout){ openAdvSection('ignore'); return; }
   const keyEl=$('#keys').querySelector(`.key[data-i="${oi}"]`);
   fly(keyEl,q.id,oi,()=>{
     answers[q.id]=oi;
@@ -5189,6 +5203,12 @@ function advThemeForm(){
 function advClose(){
   shutSheet('#adv-sheet'); advPush();
   if(typeof drawEstimate==='function') drawEstimate();
+  // Opened from the IGNORE readout: repaint it with the rules just edited, and if
+  // the user had come to it from the recap, hand them back there.
+  if(M[step] && M[step].readout){
+    render();
+    if(reconfirm && SRC && M.every(x=>answers[x.id]!==undefined)){ reconfirm=false; setTimeout(openConfirm, 300); }
+  }
   // Arming the modern re-encode commits the machine to hours of work, so the
   // review is offered as soon as Settings closes — not silently at the next scan.
   if(typeof maybeAskModern==='function') maybeAskModern();
