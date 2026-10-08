@@ -8,6 +8,7 @@ file. Mirrors process_one / _process_one_impl in the bash script.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import tempfile
@@ -25,6 +26,8 @@ from .ledger import Ledger
 from .model import OutCodec, capped_dims, classify_codec, over_target, target_kbps
 from .model import CodecCategory
 from .result import EncodeResult, FileDetail, FileResult, Mode, Note, Outcome, ProgressCB
+
+log = logging.getLogger("vtc.pipeline")
 
 # The encode temp is LOCAL scratch, deliberately NOT on the (possibly network)
 # output volume: ffmpeg writes the output incrementally, and streaming those many
@@ -904,7 +907,17 @@ def run(config: RunConfig, progress: ProgressCB | None = None,
         # built on it — so it is taken here, at the one point every return path
         # from process_file passes through, rather than at any of the dozen inside.
         t0 = time.monotonic()
-        r = process_file(config, ledger, hw, f, progress, notify=notify, probed=probed)
+        try:
+            r = process_file(config, ledger, hw, f, progress, notify=notify, probed=probed)
+        except Exception as e:  # noqa: BLE001 — one file must never end the whole run
+            # An error escaping here used to propagate out of fut.result() below and
+            # kill the run loop, leaving the window frozen on its last frame with no
+            # report (8 Oct: a source vanished with its share mid-run). Record it as
+            # this file's failure instead; the original is untouched, since every
+            # destructive step happens after the checks that would have raised.
+            log.exception("unexpected error on %s", f)
+            r = FileResult(f, Outcome.ERROR,
+                           notes=[Note("ERROR", f"unexpected error, original left untouched: {e}")])
         if r is not None:
             r.elapsed_s = time.monotonic() - t0
         return r

@@ -135,5 +135,18 @@ def _run_all():
     print(f"\n{len(fns)} netmove test(s) done (fixture-taking ones run under pytest).")
 
 
+def test_an_unmounted_volume_is_unreachable():
+    # 8 Oct: the share unmounted mid-run and the climb-to-an-existing-dir reached
+    # /Volumes, so a vanished volume read as up and the run died on a missing file.
+    gone = Path("/Volumes/vtc-test-no-such-volume-8f3a/TV/Show/Season 01/ep.mkv")
+    if os.name == "nt":
+        return
+    assert netmove._volume_root(gone) == Path("/Volumes/vtc-test-no-such-volume-8f3a")
+    assert netmove._reachable(gone, write=False) is False
+    # a not-yet-created folder on a volume that IS there still reads as up
+    with tempfile.TemporaryDirectory() as d:
+        assert netmove._reachable(Path(d) / "not" / "made" / "yet", write=False) is True
+
+
 if __name__ == "__main__":
     _run_all()

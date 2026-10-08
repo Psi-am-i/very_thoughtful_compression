@@ -6911,7 +6911,9 @@ function drawReport(){
   const R=RUN;
   const hrs=Math.floor((R.mins||0)/60), m=(R.mins||0)%60;
   // Honest header: say "stopped" when the user hit Stop, "complete" otherwise.
-  $('#r-when').textContent=`${R.stopped?'Run stopped':'Run complete'} · ${hrs}h ${String(m).padStart(2,'0')}m elapsed`;
+  $('#r-when').textContent = R.crashed
+    ? `Run ended by an error — ${R.crashed}. Originals not yet replaced are untouched; relaunch to resume.`
+    : `${R.stopped?'Run stopped':'Run complete'} · ${hrs}h ${String(m).padStart(2,'0')}m elapsed`;
   // Net space change across the processed files. Recovered when it shrank; if the
   // library actually GREW, say so plainly rather than showing "0 KB recovered".
   const okRows=R.rows.filter(r=>r.t==='ok');

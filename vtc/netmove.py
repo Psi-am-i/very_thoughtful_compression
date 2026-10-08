@@ -56,6 +56,19 @@ class Aborted(Exception):
     """Raised inside the copy when `abort` asks to give up between chunks."""
 
 
+def _volume_root(path: Path) -> Path | None:
+    """The mount point a path lives on, where that can be read off the path itself:
+    ``/Volumes/<name>`` on macOS, the drive or UNC share on Windows. None elsewhere
+    (Linux mounts can sit anywhere), which keeps the old climb-only behaviour."""
+    p = Path(path)
+    if os.name == "nt":
+        return Path(p.anchor) if p.anchor else None
+    parts = p.parts
+    if len(parts) >= 3 and parts[0] == "/" and parts[1] == "Volumes":
+        return Path("/", "Volumes", parts[2])
+    return None
+
+
 def _reachable(path: Path, timeout: float = _REACH_TIMEOUT_S, write: bool = True) -> bool:
     """True if the volume under `path` answers within `timeout`.
 
@@ -76,6 +89,14 @@ def _reachable(path: Path, timeout: float = _REACH_TIMEOUT_S, write: bool = True
 
     def _probe() -> None:
         try:
+            # The climb below must stop at the VOLUME: with the share unmounted it
+            # would otherwise reach /Volumes (or the drive root), which always exists,
+            # and report a vanished volume as up. Measured 8 Oct: the Beast 8TB share
+            # unmounted mid-run, every check passed, and the run died on a missing file.
+            root = _volume_root(path)
+            if root is not None and not root.is_dir():
+                result["ok"] = False
+                return
             d = path
             for _ in range(64):                 # climb to an existing dir (mount root at worst)
                 if d.is_dir():

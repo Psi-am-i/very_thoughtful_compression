@@ -807,7 +807,8 @@ _BRIDGE_JS = r"""
       done=summary.done; skip=summary.skip; fail=summary.fail;
       failedRetryable=summary.failed_retryable||0; tb=summary.tb;
     }
-    RUN = { rows, done, skip, fail, failedRetryable, tb, mins: summary.mins, stopped: !!summary.stopped };
+    RUN = { rows, done, skip, fail, failedRetryable, tb, mins: summary.mins, stopped: !!summary.stopped,
+            crashed: summary.crashed || '' };
     // A new report is a clean slate for the trash controls — clear any stale banner
     // and disarm the bulk button.
     try { trashStatus = null; trashArmed = false; } catch(e) {}
@@ -2352,6 +2353,19 @@ class Api:
             self._runs_active += 1
         try:
             self._run_worker_body(config, files)
+        except Exception as e:  # noqa: BLE001 — the window must always hear that the run ended
+            # Without this an error here leaves the progress sheet up forever with no
+            # ffmpeg running: the run is over and nothing says so. The session file is
+            # kept, so the next launch offers to resume.
+            log.exception("run worker crashed")
+            if self.window:
+                summary = {"done": 0, "skip": 0, "fail": 1, "tb": 0, "mins": 0,
+                           "stopped": True, "failed_retryable": 0, "crashed": str(e)}
+                try:
+                    self.window.evaluate_js(
+                        f"window.__vtcOnDone && window.__vtcOnDone({json.dumps(summary)})")
+                except Exception:  # noqa: BLE001
+                    pass
         finally:
             with self._run_lock:
                 self._runs_active -= 1

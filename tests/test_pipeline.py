@@ -116,5 +116,25 @@ def _run_all():
     print(f"\n{len(fns)} pipeline test(s) done.")
 
 
+def test_one_file_raising_does_not_end_the_run(monkeypatch):
+    # 8 Oct: an exception escaping process_file killed the run loop, and the window
+    # froze with nothing encoding. It must become that file's ERROR row instead.
+    d = Path(tempfile.mkdtemp())
+    names = ["a.mp4", "b.mp4", "c.mp4"]
+    for n in names:
+        (d / n).write_bytes(b"x")
+
+    def fake(config, ledger, hw, f, *a, **k):
+        if f.name == "b.mp4":
+            raise FileNotFoundError(2, "No such file or directory", str(f))
+        return pipeline.FileResult(f, Outcome.SKIP_AT_TIER)
+
+    monkeypatch.setattr(pipeline, "process_file", fake)
+    results = pipeline.run(RunConfig(src=d, ledger_enabled=False, jobs=2))
+    by = {r.path.name: r.outcome for r in results}
+    assert by == {"a.mp4": Outcome.SKIP_AT_TIER, "b.mp4": Outcome.ERROR,
+                  "c.mp4": Outcome.SKIP_AT_TIER}
+
+
 if __name__ == "__main__":
     _run_all()
