@@ -53,6 +53,18 @@ def test_still_probing_is_reported_as_probing():
     print("  ok  genuinely-still-probing still reports 'probing'")
 
 
+def test_estimate_before_destination_is_answered():
+    # Asked on every redraw, before the last question: it raised KeyError('dest')
+    # (130 times in one log) and the window fell back to a modelled guess.
+    src = Path("/tmp/vtc-empty")
+    api = _api(src)
+    api._probed_for = None
+    partial = {k: v for k, v in ANSWERS.items() if k != "dest"}
+    e = api.estimate(partial)
+    assert e.get("error") == "probing", e
+    print("  ok  estimate without a destination answer still answers")
+
+
 def _run_all():
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in fns:

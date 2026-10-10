@@ -709,8 +709,20 @@ _BRIDGE_JS = r"""
     document.getElementById('now-n').textContent = `${SRC.files.toLocaleString()} files`
       + (SRC.ignored ? ` · ${SRC.ignored.toLocaleString()} ignored by your rules` : '');
     if(answers.codec === undefined){ return baseEstimate(); }   // not enough set yet
+    // The real app never shows the standalone mock's MODELLED estimate: it is built on an
+    // assumed library (a fixed skip share, a typical 0.16 bpp source) and once read
+    // "852 to be re-encoded · −0%" over a folder still being measured on a slow share.
+    // Measured or absent: "probing" is the measuring state; any other error says so.
+    const noProjection = (why)=>{
+      document.getElementById('est').innerHTML = '—<span>TB</span>';
+      document.getElementById('est-d').textContent = '';
+      document.getElementById('est-n').textContent = why ? `No projection: ${why}` : 'No projection yet.';
+      gateStart();
+    };
     api.estimate(Object.assign({adv: window.ADV||{}, outputDir: window.__outputDir||''}, answers)).then(e=>{
-      if(!e || e.error){ return baseEstimate(); }
+      if(!e){ return noProjection(''); }
+      if(e.error === 'probing'){ e = { measured: false }; }
+      else if(e.error){ return noProjection(e.error); }
       window.__lastEst = e;
       // Headline = the worked cohort, not the whole folder (files left alone weigh the
       // same before and after, so counting them just dilutes the saving). AND no
@@ -735,7 +747,7 @@ _BRIDGE_JS = r"""
         document.getElementById('est-n').textContent = 'Reading each file — no projection until it is measured.';
       }
       gateStart();
-    });
+    }).catch(()=>noProjection(''));
     gateStart();
   };
   window.__vtcProbeProgress = (done)=> {                 // refine estimate as files are probed
@@ -1986,6 +1998,10 @@ class Api:
     def estimate(self, answers: dict):
         if self._src is None:
             return {"error": "no folder"}
+        # Destination decides where files go, not how big they get, and the estimate is
+        # asked for before it is answered — which raised KeyError('dest') on every
+        # redraw. Price it as in-place; the run itself still requires the real answer.
+        answers = {"dest": 0, **(answers or {})}
         try:
             config = build_config(self._src, answers)
         except ValueError as e:
