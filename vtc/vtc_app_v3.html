@@ -496,6 +496,8 @@ body{
   text-transform:uppercase;padding:11px 24px;background:var(--accent);color:#fff;border:0;
   border-radius:var(--r);cursor:pointer;box-shadow:0 2px 5px rgba(232,84,31,.4);transition:filter .2s}
 .btn-commit:hover{filter:brightness(1.08)}
+/* "Start when measured" once armed: the run is now waiting on measurement, not on you */
+#c-go.armed-auto{background:var(--ink);color:var(--bg);box-shadow:inset 0 0 0 2px var(--accent)}
 .btn-commit:disabled{background:var(--track);box-shadow:none;cursor:default;color:var(--ink-3)}
 .hint{font-family:'IBM Plex Mono',monospace;font-size:13px;color:var(--ink-3)}
 
@@ -6711,6 +6713,23 @@ let reconfirm=false;
 // are 12.6 GB and should come back 6.4 GB". Until the library has actually been
 // measured this says so, rather than filling the gap with a modelled guess.
 let CONFIRM_EST = null;                       // last measured estimate, for the report
+// "Start when measured": measuring a big folder on a network share can take many
+// minutes. Someone who wants to see the numbers waits for them; someone who doesn't
+// arms this and walks away. Arming IS the specific yes the run needs — it only fires
+// from this open sheet, and never when measuring finds nothing to do.
+let CONFIRM_AUTO = false;
+function confirmGoWaiting(){
+  const b=$('#c-go'); if(!b) return;
+  b.disabled=false;
+  b.classList.toggle('armed-auto', CONFIRM_AUTO);
+  b.textContent = CONFIRM_AUTO ? 'Will start when measured · cancel' : 'Start when measured';
+  b.onclick = ()=>{ CONFIRM_AUTO = !CONFIRM_AUTO; confirmGoWaiting(); };
+}
+function confirmGoReady(){
+  const b=$('#c-go'); if(!b) return;
+  b.classList.remove('armed-auto');
+  b.textContent='Yes, start'; b.onclick=()=>window.runNow();
+}
 // Probing a large library takes MINUTES. A frozen "Evaluating…" over a disabled
 // Start button is indistinguishable from a hang, so show it counting.
 function confirmProbeTick(){
@@ -6731,7 +6750,8 @@ function confirmWork(){
   el.hidden = false;
   el.className = 'c-work evaluating';
   confirmProbeTick();          // and keep it updated as files are read
-  $('#c-go').disabled = true;                 // no starting on an unmeasured guess
+  // No starting on an unmeasured guess — but you may ask to start once it IS measured.
+  confirmGoWaiting();
   const poll = ()=>{
     Promise.resolve(window.pywebview.api.estimate(
         Object.assign({adv: window.ADV||{}, outputDir: window.__outputDir||''}, answers)))
@@ -6740,6 +6760,8 @@ function confirmWork(){
         if(!e || e.error || !e.measured){ setTimeout(poll, 700); return; }
         CONFIRM_EST = e;
         el.className = 'c-work';
+        const autoStart = CONFIRM_AUTO; CONFIRM_AUTO = false;
+        confirmGoReady();
         // The folder has nothing to run on because the ignore rules removed every file
         // (or there are no videos here). This used to look like a hang — now it says so,
         // names the cause, and keeps Start disabled since a run would do nothing.
@@ -6772,7 +6794,8 @@ function confirmWork(){
         if(!e.work_files){
           el.innerHTML = '<b>Nothing here needs re-encoding.</b>'
             + `<span>All ${SRC.files.toLocaleString()} files are already at or under your quality tier. `
-            + 'Starting would simply confirm that, file by file.</span>';
+            + 'Starting would simply confirm that, file by file.'
+            + (autoStart ? ' It was not started for you, since there is nothing to do.' : '') + '</span>';
           return;
         }
         el.innerHTML =
@@ -6781,14 +6804,15 @@ function confirmWork(){
           + `<b>${bytesStr(e.work_out_bytes)}</b> — recovering roughly <b>${bytesStr(e.work_saved_bytes)}</b> `
           + `(−${e.work_saved_pct}% of what is touched).<br>`
           + `The other ${left.toLocaleString()} are left exactly as they are; the run log says why for each one.</span>`;
-      }).catch(()=>{ el.hidden = true; $('#c-go').disabled = false; });
+        if(autoStart){ $('#c-go').textContent='Starting…'; $('#c-go').disabled=true; setTimeout(()=>window.runNow(), 600); }
+      }).catch(()=>{ el.hidden = true; CONFIRM_AUTO = false; confirmGoReady(); $('#c-go').disabled = false; });
   };
   poll();
 }
 
 function openConfirm(){
   if(!SRC || !M.every(q=>answers[q.id]!==undefined)) return;   // not fully decided
-  $('#c-go').textContent='Yes, start'; $('#c-go').onclick=()=>window.runNow();
+  CONFIRM_AUTO = false; confirmGoReady();
   $('.recap-sum').style.display=''; $('#recap-extra')?.remove();
   const hint=$('#recap-hint'); if(hint) hint.style.display='';
   $('#c-n').textContent=SRC.k.split('/').pop();
@@ -6837,7 +6861,7 @@ function openConfirm(){
   openSheet('#confirm-sheet');
 }
 $('#run').onclick=()=>{ if(!$('#run').disabled) openConfirm(); };
-$('#c-back').onclick=()=>shutSheet('#confirm-sheet');
+$('#c-back').onclick=()=>{ CONFIRM_AUTO = false; shutSheet('#confirm-sheet'); };
 $('#confirm-sheet').onclick=e=>{ if(e.target===$('#confirm-sheet')) shutSheet('#confirm-sheet'); };
 
 // A modelled run. Real ffmpeg would fill this in; the shape of the report is the

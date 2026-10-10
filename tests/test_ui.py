@@ -74,6 +74,20 @@ def test_parallel_progress_rows():
 
 
 @pytest.mark.skipif(not _have_jsdom(), reason="node + jsdom not installed (see tests/ui/README)")
+def test_start_when_measured():
+    """Armed while a folder is still being measured, the run starts by itself once it
+    is — and not when measuring finds nothing to re-encode, or after a cancel."""
+    r = subprocess.run(["node", "autostart.js"], cwd=_UI, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=120)
+    assert r.stdout.strip(), f"harness produced nothing:\n{r.stderr[:2000]}"
+    out = json.loads(r.stdout)
+    failed = [x for x in out if not x["ok"]]
+    assert not failed, "start-when-measured broken:\n" + "\n".join(
+        f"  {x['n']}: got {x['g']!r}, want {x['e']!r}" for x in failed)
+    assert len(out) == 7
+
+
+@pytest.mark.skipif(not _have_jsdom(), reason="node + jsdom not installed (see tests/ui/README)")
 def test_step_navigation_does_not_strand_you():
     """Going back to change an answer must not disable the question you came from.
 
