@@ -114,3 +114,34 @@ effect. VTC sends plain ABR with no lookahead.
 - [dvaupel — x265 encoding guide](https://gist.github.com/dvaupel/9bb532715d5167239487bdc93bb1de2d)
 - [slhck — CRF guide](https://slhck.info/video/2017/02/24/crf-guide.html)
 - [ffmpeg.party — x264 guide](https://ffmpeg.party/guides/x264/)
+
+## Measured, 11 Oct 2026 — VideoToolbox H.265 against shipping x265 (TEST-PLAN C5)
+
+*Measured* on this Mac (Apple M4, bundled ffmpeg 9.0), `tools/calibration/hw_vs_sw.py`
+and `hw_cq_cap.py`. Five 30 s clips cut `-c copy` from real H.264 1080p sources; VMAF
+(v0.6.1, mean) against the clip each encode was made from. Results and encodes:
+`/Volumes/Scout-3MacBackup/VTC-TESTING/VTC-compare/hw_vs_sw_20261011/`.
+
+| clip (source kbps) | tier | x265 shipping kbps → VMAF | VT shipping (ABR at target) kbps → VMAF | VT ABR multiple matching x265 | VT `-q:v` at ≈ x265's kbps → VMAF |
+|---|---|---|---|---|---|
+| Red Dwarf (9,516) | EXCELLENT | 3,833 → 95.56 | 3,806 → 92.82 | ×2.0 (7,633 → 95.47) | ≈ 95.6 (interpolated q70–q75) |
+| History of Violence (8,861) | EXCELLENT | 4,583 → 93.32 | 4,847 → 91.40 | ×2.0 (9,668 → 93.96) | ≈ 92.7 (q75: 4,544 → 92.69) |
+| History of Violence | INSANE | 7,126 → 94.46 | 7,126 → 92.90 | ×1.5 (10,672 → 94.36) | ≈ 93.9 (interpolated q75–q80) |
+| X-Men '97 (6,719) | EXCELLENT | 3,428 → 96.42 | 5,049 → 95.51 | ×1.25 of target (6,333 → 96.33) | q70: 2,745 → 95.25 |
+| Obi-Wan Kenobi (7,152) | EXCELLENT | 2,547 → 85.24 | 4,902 → 85.24 | — (VMAF flat 82–88) | ≈ 84.7 |
+| The Crown (9,448) | EXCELLENT | 1,921 → 90.11 | 4,911 → 90.54 | — (VMAF flat 86–92) | q75: 2,194 → 89.44 |
+
+- **Bitrate mode (what VTC ships) needs ×1.5–×2.0 x265's bitrate for equal VMAF**
+  on the three clips VMAF can rank. Consistent with the published ×2–×4 against x264.
+- **Constant quality (`-q:v`) is within ~0.6 VMAF of x265 at equal bitrate** on the
+  same clips: most of the hardware deficit is VideoToolbox's bitrate mode, not the chip.
+- **`-maxrate` does not cap `-q:v`; it replaces it.** With `-maxrate T -bufsize T` every
+  `-q:v` (70/80/85) produced the same file at 45–67% of T and lower VMAF. The software
+  "quality setting + ceiling" design cannot be copied to VideoToolbox as is.
+- **`-prio_speed 0` changed nothing** (identical output on every clip). Dropped.
+- **VideoToolbox repeated byte-identically** (vt vs vt2) on every clip at these
+  settings, unlike August's measurement on Atlas.
+- **H.264**: h264_videotoolbox at the shipping target scored 0.1–2.1 VMAF below x264 at
+  about the same bitrate (Red Dwarf 94.0 vs 96.0, History of Violence 92.1 vs 94.2).
+- VMAF is flat on Crown and Obi-Wan (dark, grainy): those two are decided by eye.
+  Blind panels: `…/hw_vs_sw_20261011/panels/` with the rule pre-registered in README.txt.
