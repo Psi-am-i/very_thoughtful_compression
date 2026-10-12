@@ -4,7 +4,9 @@
 Each panel pairs the shipping x265 encode against one VideoToolbox arm on the same
 clip and tier. Panel files are named by a neutral number only; KEY.txt maps them.
 
-Usage:  python3 tools/calibration/panel_hw.py OUTDIR
+Usage:  python3 tools/calibration/panel_hw.py OUTDIR [SET]
+SET: "c5" (default, the first round, 12 s) or "hw075" (hardware at the 0.75 factor,
+i.e. 1.25x the old target, full 30 s clips — the second round, 13 Oct 2026).
 """
 from __future__ import annotations
 
@@ -30,6 +32,22 @@ PANELS = [
     ("Crown", "h265_INSANE", "vt"),
     ("Crown", "h265_INSANE", "vt_q80"),
 ]
+PANELS_HW075 = [
+    ("Crown", "h265_EXCELLENT", "vt_x1.25"),
+    ("RedDwarf", "h265_EXCELLENT", "vt_x1.25"),
+    ("ObiWan", "h265_EXCELLENT", "vt_x1.25"),
+    ("XMen97", "h265_EXCELLENT", "vt_x1.25"),
+    ("HistViolence", "h265_EXCELLENT", "vt_x1.25"),
+    ("HistViolence", "h265_INSANE", "vt_x1.25"),
+]
+RULE_HW075 = """PRE-REGISTERED RULE (written before viewing, 13 Oct 2026):
+ Hardware H.265 now gets factor 0.75 (1.25x the old target). Each panel is x265 as
+ shipped against hardware at 0.75, full 30 s clip.
+ - For each panel: LEFT better / RIGHT better / can't tell. Write all six down before
+   opening the key.
+ - Keep 0.75 if hardware is NOT worse on 4 or more of the 6 ("can't tell" = not worse).
+ - Otherwise move to 0.90 (1.5x) and test again.
+"""
 RULE = """PRE-REGISTERED RULE (written before viewing, 11 Oct 2026):
  - For each panel, say LEFT better / RIGHT better / can't tell. Write all answers down
    before opening the key.
@@ -43,14 +61,18 @@ RULE = """PRE-REGISTERED RULE (written before viewing, 11 Oct 2026):
 """
 
 
-def main(outdir: str) -> None:
+def main(outdir: str, which: str = "c5") -> None:
+    global SEG_SS, SEG_T
     out = Path(outdir)
     res = json.loads((out / "results.json").read_text())
-    pdir = out / "panels"
+    panels, rule = (PANELS, RULE) if which == "c5" else (PANELS_HW075, RULE_HW075)
+    if which != "c5":
+        SEG_SS, SEG_T = 0, 30                   # the whole clip
+    pdir = out / ("panels" if which == "c5" else f"panels-{which}")
     pdir.mkdir(exist_ok=True)
-    order = PANELS[:]
+    order = panels[:]
     random.shuffle(order)                       # viewing order carries no information
-    lines = [RULE, ""]
+    lines = [rule, ""]
     for n, (clip, key, arm) in enumerate(order, 1):
         a = ("x265 shipping", out / f"{clip}__{key}__sw.mp4", res[clip][key]["sw"])
         # -q:v is tier-independent, so hw_cq_cap.py stored those arms under EXCELLENT only
@@ -74,8 +96,8 @@ def main(outdir: str) -> None:
         print("built", dest.name, flush=True)
     stamp = datetime.datetime.now().strftime("%m%d-%H%M")
     (pdir / f"KEY-{stamp}.txt").write_text("\n".join(lines))
-    (pdir / "README.txt").write_text(RULE + "\nOpen KEY-*.txt only after writing down every answer.\n")
+    (pdir / "README.txt").write_text(rule + "\nOpen KEY-*.txt only after writing down every answer.\n")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "c5")
