@@ -105,10 +105,11 @@ HEVC_FACTOR_8K = 0.45              # above 4K  (55% saving)
 # bits. Measured 11 Oct 2026 on an M4 (docs/encoder-settings-research.md): at the
 # software target, VideoToolbox's bitrate mode scored 1.5-2.8 VMAF below x265 and
 # needed x1.5-x2.0 the bitrate to match it; blind, it was judged worse on 3 of 4
-# clips. Set to 0.75 at HD (x1.25) on Simon's call, with longer blind panels to
-# decide whether it is enough. Scales all three resolution factors alike, never
-# above H.264's own 1.0.
-HW_HEVC_SCALE = 0.75 / HEVC_FACTOR_HD
+# clips. Tried 0.75 at HD (x1.25) next: on full 30 s blind panels (13 Oct) it was
+# not worse on only 3 of 6 clips, every call a "maybe" — short of the pre-registered
+# 4 of 6. So 0.90 (x1.5), per that rule, pending a third round. Scales all three
+# resolution factors alike, never above H.264's own 1.0.
+HW_HEVC_SCALE = 0.90 / HEVC_FACTOR_HD
 
 # AV1 the same way — bitrate vs H.264 at equal quality, by OUTPUT resolution.
 # Set at 25% below the H.265 factors, which is the conservative end of the

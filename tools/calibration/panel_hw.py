@@ -5,8 +5,8 @@ Each panel pairs the shipping x265 encode against one VideoToolbox arm on the sa
 clip and tier. Panel files are named by a neutral number only; KEY.txt maps them.
 
 Usage:  python3 tools/calibration/panel_hw.py OUTDIR [SET]
-SET: "c5" (default, the first round, 12 s) or "hw075" (hardware at the 0.75 factor,
-i.e. 1.25x the old target, full 30 s clips — the second round, 13 Oct 2026).
+SET: "c5" (default, the first round, 12 s), "hw075" (hardware at the 0.75 factor,
+1.25x the old target, full 30 s — round 2) or "hw090" (0.90, 1.5x — round 3).
 """
 from __future__ import annotations
 
@@ -48,6 +48,15 @@ RULE_HW075 = """PRE-REGISTERED RULE (written before viewing, 13 Oct 2026):
  - Keep 0.75 if hardware is NOT worse on 4 or more of the 6 ("can't tell" = not worse).
  - Otherwise move to 0.90 (1.5x) and test again.
 """
+PANELS_HW090 = [(c, k, "vt_x1.5") for c, k, _ in PANELS_HW075]
+RULE_HW090 = """PRE-REGISTERED RULE (written before viewing, 13 Oct 2026):
+ Round 3. Round 2 (hardware at 0.75) was not worse on 3 of 6, short of 4. Hardware
+ H.265 now gets factor 0.90 (1.5x the old target). Each panel: x265 as shipped against
+ hardware at 0.90, full 30 s clip.
+ - For each panel: LEFT better / RIGHT better / can't tell. Write all six down first.
+ - Keep 0.90 if hardware is NOT worse on 4 or more of the 6 ("can't tell" = not worse).
+ - Otherwise set hardware H.265 to 1.00 (the H.264 bitrate) and stop testing.
+"""
 RULE = """PRE-REGISTERED RULE (written before viewing, 11 Oct 2026):
  - For each panel, say LEFT better / RIGHT better / can't tell. Write all answers down
    before opening the key.
@@ -65,7 +74,8 @@ def main(outdir: str, which: str = "c5") -> None:
     global SEG_SS, SEG_T
     out = Path(outdir)
     res = json.loads((out / "results.json").read_text())
-    panels, rule = (PANELS, RULE) if which == "c5" else (PANELS_HW075, RULE_HW075)
+    panels, rule = {"c5": (PANELS, RULE), "hw075": (PANELS_HW075, RULE_HW075),
+                    "hw090": (PANELS_HW090, RULE_HW090)}[which]
     if which != "c5":
         SEG_SS, SEG_T = 0, 30                   # the whole clip
     pdir = out / ("panels" if which == "c5" else f"panels-{which}")
