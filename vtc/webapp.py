@@ -421,7 +421,9 @@ def build_config(src: Path, a: dict) -> RunConfig:
     # sees the settings dict, never the walkthrough's answers.
     if "resize" in a:
         cfg.max_short_edge = _frame_cap(a, adv)
-    return cfg
+    # Hardware H.265 is priced on its own factor; decided here so the estimate, the
+    # history signature and the run all agree (the probe is cached).
+    return pipeline.with_hardware(cfg, encode.select_hw_encoder(cfg))
 
 
 _AUDIO_POLICY = {"passthrough": AudioPolicy.PASSTHROUGH, "aac": AudioPolicy.AAC,
@@ -1615,6 +1617,7 @@ class Api:
                     # only took effect at run time would make the comparison a lie.
                     cfg2 = RunConfig(src=src, out_codec=codec, tier=tier, ffmpeg=FFMPEG)
                     _apply_advanced(cfg2, self._adv)
+                    cfg2 = pipeline.with_hardware(cfg2, hw)   # the run's own pricing
                     # A frame-size cap is part of what a tier will DO to this file, so
                     # the panel has to be encoded at the capped frame and priced at it
                     # too (build_video_args adds the scale filter from the same cfg).

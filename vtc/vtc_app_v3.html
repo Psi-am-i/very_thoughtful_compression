@@ -2934,6 +2934,8 @@ body{
         <h3>Video tuning</h3>
         <p class="adv-intro">Fine adjustments to how targets are chosen. The HEVC factors set how
           much less bitrate H.265 needs than H.264 for the same quality — 0.60 means H.265 at 60% of the H.264 bitrate. Its advantage grows with resolution, so 4K and 8K sit below HD.
+          These are the software encoder's factors. A hardware H.265 encode gets 1.25× each of them
+          (0.60 becomes 0.75), because hardware needs more bits for the same picture.
           <a class="adv-learn" data-about="how">Learn more ›</a></p>
         <div class="adv-grid">
           <div class="adv-row">

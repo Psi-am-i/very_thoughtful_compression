@@ -17,6 +17,7 @@ from .model import (
     AV1_FACTOR_HD,
     BITRATE_FLOOR_KBPS,
     FPS_PRICE_EXPONENT,
+    HW_HEVC_SCALE,
     HEVC_FACTOR_4K,
     HEVC_FACTOR_8K,
     HEVC_FACTOR_HD,
@@ -185,6 +186,9 @@ class RunConfig:
     hevc_factor_hd: float = HEVC_FACTOR_HD
     hevc_factor_4k: float = HEVC_FACTOR_4K
     hevc_factor_8k: float = HEVC_FACTOR_8K
+    # True once this run is known to encode H.265 in HARDWARE (set by
+    # pipeline.with_hardware, never by hand): hardware gets the larger budget.
+    hevc_hardware: bool = False
     av1_factor_hd: float = AV1_FACTOR_HD
     av1_factor_4k: float = AV1_FACTOR_4K
     av1_factor_8k: float = AV1_FACTOR_8K
@@ -241,9 +245,13 @@ class RunConfig:
         except OSError:
             return str(path) in self.modern_files
 
-    def hevc_factors(self) -> tuple[float, float, float]:
-        """The (HD, 4K, 8K+) H.265 efficiency factors this run should use."""
-        return (self.hevc_factor_hd, self.hevc_factor_4k, self.hevc_factor_8k)
+    def hevc_factors(self, path: Path | None = None) -> tuple[float, float, float]:
+        """The (HD, 4K, 8K+) H.265 efficiency factors for this run — or for one file
+        of it, since a file picked out for software is encoded in software."""
+        base = (self.hevc_factor_hd, self.hevc_factor_4k, self.hevc_factor_8k)
+        if not self.hevc_hardware or (path is not None and self.forces_software(path)):
+            return base
+        return tuple(min(1.0, f * HW_HEVC_SCALE) for f in base)
 
     def av1_factors(self) -> tuple[float, float, float]:
         """The (HD, 4K, 8K+) AV1 efficiency factors this run should use."""
@@ -353,6 +361,9 @@ class RunConfig:
         # later re-fit of the exponent invalidates history on its own, without anyone
         # having to remember to.
         parts.append(f"fps{FPS_PRICE_EXPONENT:.3f}")
+        # A hardware H.265 run is priced differently, so its history is its own.
+        if self.hevc_hardware:
+            parts.append(f"hwf{HW_HEVC_SCALE:.2f}")
         return "|".join(parts)
 
     def validate(self) -> list[str]:

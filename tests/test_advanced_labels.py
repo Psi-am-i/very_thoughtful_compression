@@ -30,7 +30,9 @@ _PX = 1920 * 1080
 
 def _answers(**adv):
     """The shape the GUI really sends: flow answers + the Advanced payload."""
-    base = {"codec": 1, "quality": 2, "saving": 1, "encoder": 0, "dest": 0}  # H265/EXCELLENT
+    # Software: the labels describe the software factors, and a hardware run is priced
+    # on its own (HW_HEVC_SCALE) — which would make these depend on the test machine.
+    base = {"codec": 1, "quality": 2, "saving": 1, "encoder": 1, "dest": 0}  # H265/EXCELLENT
     base["adv"] = adv
     return base
 

@@ -226,7 +226,7 @@ def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | N
             src_kbps=src_kbps if clamp else None,
             floor_kbps=config.bitrate_floor_kbps,
             bpp=config.bpp_for(),
-            hevc=config.hevc_factors(), av1=config.av1_factors(),
+            hevc=config.hevc_factors(info.path), av1=config.av1_factors(),
         )
 
     if category is CodecCategory.H264:
@@ -647,6 +647,13 @@ def plan(config: RunConfig) -> list[PlanRow]:
     return rows
 
 
+def with_hardware(config: RunConfig, hw_encoder: str | None) -> RunConfig:
+    """`config` marked for hardware H.265 pricing when that is what will encode it
+    (see HW_HEVC_SCALE). Idempotent; a no-op for software, H.264 and AV1."""
+    on = bool(hw_encoder) and config.out_codec is OutCodec.H265
+    return config if config.hevc_hardware == on else replace(config, hevc_hardware=on)
+
+
 # ── Per-file processing ───────────────────────────────────────────────────────
 def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
                  src_file: Path, progress: ProgressCB | None = None,
@@ -839,8 +846,9 @@ def run(config: RunConfig, progress: ProgressCB | None = None,
         probed: dict[Path, MediaInfo] | None = None) -> list[FileResult]:
     """Process the scan tree (or an explicit `files` list — used to retry just the
     files that failed). Returns one FileResult per file processed."""
-    ledger = Ledger(config)
     hw_encoder = encode.select_hw_encoder(config)
+    config = with_hardware(config, hw_encoder)       # before the ledger: it is in the signature
+    ledger = Ledger(config)
     files = list(iter_video_files(config)) if files is None else list(files)
     results: list[FileResult] = []
 
