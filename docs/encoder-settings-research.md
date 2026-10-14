@@ -145,3 +145,20 @@ and `hw_cq_cap.py`. Five 30 s clips cut `-c copy` from real H.264 1080p sources;
   about the same bitrate (Red Dwarf 94.0 vs 96.0, History of Violence 92.1 vs 94.2).
 - VMAF is flat on Crown and Obi-Wan (dark, grainy): those two are decided by eye.
   Blind panels: `…/hw_vs_sw_20261011/panels/` with the rule pre-registered in README.txt.
+
+## Blind rounds and the decision, 13–14 Oct 2026
+
+| round | hardware H.265 factor | clips | not worse than x265 | rule | outcome |
+|---|---|---|---|---|---|
+| 1 (12 s, `panels/`) | 0.60 as shipped | 4 | 1 of 4 | own treatment if worse on ≥ 3 | worse on 3 → hardware gets its own factor |
+| 2 (30 s, `panels-hw075/`) | 0.75 | 6 | 3 of 6, every call "maybe" | keep if ≥ 4 | fails, narrowly |
+| 3 (30 s, `panels-hw090/`) | 0.90 | 6 | 6 of 6, no call possible | keep if ≥ 4 | passes |
+
+**Shipped: 0.80**, Simon's judgment (14 Oct), between the narrowly failing 0.75 and
+the passing 0.90. Not itself viewed blind. Reported by Simon: the sources are already
+compressed (Red Dwarf visibly blocky in both encodes), and differences were visible
+only by pausing on still frames.
+
+*Measured* alongside (13 Oct): the app's 5 s hardware preview is unrepresentative —
+the same 5 s encoded alone scored VMAF 64.0 against 89.1 when cut from a 30 s encode
+at the same target (VideoToolbox rate-control warm-up; per-second VMAF climbs 60 → 81).

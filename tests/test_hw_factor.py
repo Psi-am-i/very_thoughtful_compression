@@ -25,10 +25,10 @@ def _target(cfg):
     return pipeline.decide(cfg, _INFO)[2]
 
 
-def test_hardware_h265_is_handed_0_90_at_hd():
+def test_hardware_h265_is_handed_0_80_at_hd():
     sw = RunConfig(src=Path("/lib"), out_codec=OutCodec.H265)
     hw = pipeline.with_hardware(sw, "hevc_videotoolbox")
-    assert abs(hw.hevc_factors()[0] - 0.90) < 1e-9
+    assert abs(hw.hevc_factors()[0] - 0.80) < 1e-9
     assert abs(_target(hw) / _target(sw) - HW_HEVC_SCALE) < 0.01
 
 
