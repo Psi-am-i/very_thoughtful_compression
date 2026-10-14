@@ -172,6 +172,11 @@ Never done at AV1's current configuration. Depends on C1 (band valid) and C2 (an
 
 ### C4. The same two questions at 4K — *blind, blocked on source material*
 
+**Also covers hardware at 4K (added 14 Oct).** The hardware H.265 factors above 1080p
+(0.67 at 4K, 0.60 at 8K) are the 1080p ratio carried over, not measured. Run
+`tools/calibration/hw_vs_sw.py` on 4K clips and the `panel_hw.py` rounds as at 1080p.
+Simon is finding SDR 4K source material.
+
 The factors claim the gain grows with resolution; at 4K that has never been tested
 blind. **Blocker:** no SDR 8-bit 4K source exists outside `/Volumes/RAID/Stash` (the
 iPhone clips are Dolby Vision HLG). Either use Stash material for the panel or source
