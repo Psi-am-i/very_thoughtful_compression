@@ -12,6 +12,7 @@ workers can share the one file. Mirrors the bash ``ledger_*`` helpers.
 
 from __future__ import annotations
 
+import datetime
 import os
 from pathlib import Path
 
@@ -43,6 +44,15 @@ class Ledger:
                 self._path = path
             except OSError:
                 self._path = None
+        # Trial memory: encodes that ran to the end and were THROWN AWAY by the
+        # min-saving gate. The ledger alone could not stop them repeating: its key
+        # holds the whole run's settings, so changing any setting (even one that
+        # cannot affect the file) made it re-encode — measured 11 Oct, four films
+        # fully encoded and discarded twice. A trial is keyed only by what changes
+        # that file's output size, and kept beside the ledger.
+        self._trials_path: Path | None = (
+            self._path.with_name(".vtc_trials.log") if self._path else None)
+        self._trials: dict[tuple, list[dict]] | None = None
 
     @property
     def enabled(self) -> bool:
@@ -115,6 +125,13 @@ class Ledger:
                 pass
         except OSError:
             return 0
+        if self._trials_path is not None and self._trials_path.exists():
+            try:
+                with open(self._trials_path, "w", encoding="utf-8"):
+                    pass
+            except OSError:
+                pass
+        self._trials = None
         return n
 
     def entries(self) -> list[dict]:
@@ -163,6 +180,7 @@ class Ledger:
                 continue
             keep.append(line)
         removed = len(lines) - len(keep)
+        self._forget_trials(paths)           # even when the file has no ledger line
         if not removed:
             return 0
         tmp = self._path.with_name(self._path.name + f".tmp{os.getpid()}")
@@ -174,6 +192,98 @@ class Ledger:
             if tmp.exists():
                 tmp.unlink()
         return removed
+
+    def _forget_trials(self, paths: set[str]) -> None:
+        """Forgetting a file forgets its trials too, so the next run really does
+        try it again — what the Forget button promises."""
+        tp = self._trials_path
+        if tp is None or not tp.exists():
+            return
+        with open(tp, "r", encoding="utf-8") as fh:
+            lines = fh.readlines()
+        keep = [ln for ln in lines if ln.split("\t", 1)[0] not in paths]
+        if len(keep) != len(lines):
+            tmp = tp.with_name(tp.name + f".tmp{os.getpid()}")
+            try:
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    fh.writelines(keep)
+                os.replace(tmp, tp)
+            finally:
+                if tmp.exists():
+                    tmp.unlink()
+        self._trials = None
+
+    # ── trial memory ─────────────────────────────────────────────────────────
+    def trial_key(self, path: Path) -> tuple | None:
+        """(abspath, size, mtime, settings-that-shape-the-output), or None if the
+        file cannot be stat'ed. The settings are those that change what an encode of
+        THIS file weighs: codec, hardware or software, audio policy, frame cap."""
+        try:
+            abspath = path.resolve()
+            st = os.stat(abspath)
+        except OSError:
+            return None
+        c = self._config
+        hw = "sw" if (not c.hardware or c.forces_software(path)) else "hw"
+        shape = f"{c.out_codec.value}|{hw}|aud-{c.audio_policy.value}|cap{c.max_short_edge}"
+        return (str(abspath), st.st_size, int(st.st_mtime), shape)
+
+    def _load_trials(self) -> dict:
+        if self._trials is None:
+            self._trials = {}
+            if self._trials_path is not None:
+                try:
+                    with open(self._trials_path, "r", encoding="utf-8") as fh:
+                        for line in fh:
+                            p = line.rstrip("\n").split("\t")
+                            if len(p) != 8:
+                                continue
+                            try:
+                                k = (p[0], int(p[1]), int(p[2]), p[3])
+                                self._trials.setdefault(k, []).append(
+                                    {"target": int(p[4]), "out": int(p[5]),
+                                     "src": int(p[6]), "date": p[7]})
+                            except ValueError:
+                                continue
+                except OSError:
+                    pass
+        return self._trials
+
+    def trial_says_skip(self, path: Path, target_kbps: int) -> dict | None:
+        """The earlier trial that settles this encode in advance, or None to encode.
+
+        Settled only when the same file (size + mtime), shaped the same way, was
+        already encoded at a target no higher than this one (2% slack) and still came
+        out too big for TODAY's saving bar. A lower target (a tighter tier) or a
+        looser saving answer could clear the bar, so those encode again.
+        """
+        if self._path is None or target_kbps <= 0:
+            return None
+        k = self.trial_key(path)
+        if k is None:
+            return None
+        for t in self._load_trials().get(k, []):
+            ratio = t["out"] / t["src"] if t["src"] else 0.0
+            if target_kbps * 1.02 >= t["target"] and ratio >= self._config.min_saving_ratio:
+                return t
+        return None
+
+    def trial_add(self, path: Path, target_kbps: int, out_bytes: int, src_bytes: int) -> None:
+        """Record an encode the min-saving gate threw away. Never raises."""
+        if self._trials_path is None:
+            return
+        k = self.trial_key(path)
+        if k is None:
+            return
+        date = datetime.date.today().isoformat()
+        try:
+            with open(self._trials_path, "a", encoding="utf-8") as fh:
+                fh.write("\t".join([k[0], str(k[1]), str(k[2]), k[3], str(target_kbps),
+                                     str(out_bytes), str(src_bytes), date]) + "\n")
+        except OSError:
+            return
+        self._load_trials().setdefault(k, []).append(
+            {"target": target_kbps, "out": out_bytes, "src": src_bytes, "date": date})
 
     def add(self, key: str) -> None:
         """Append ``key`` (plus a newline) to the ledger file.

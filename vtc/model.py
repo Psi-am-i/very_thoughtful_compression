@@ -115,6 +115,13 @@ HEVC_FACTOR_8K = 0.45              # above 4K  (55% saving)
 # resolution factors alike, never above H.264's own 1.0.
 HW_HEVC_SCALE = 0.80 / HEVC_FACTOR_HD
 
+# Where a HARDWARE encode lands against its bitrate target. Hardware is
+# bitrate-driven, so its output is predictable before encoding — unlike software
+# capped CRF, which often finishes far under its ceiling. Measured 11 Oct 2026,
+# VideoToolbox H.265 at the shipping target on five 1080p clips: 0.97-1.00 of target.
+# The lowest is used, so a prediction never skips a file that would have cleared.
+HW_LANDING = 0.97
+
 # AV1 the same way — bitrate vs H.264 at equal quality, by OUTPUT resolution.
 # Set at 25% below the H.265 factors, which is the conservative end of the
 # published 20-40% BD-rate advantage of SVT-AV1 over x265, and is only honest at

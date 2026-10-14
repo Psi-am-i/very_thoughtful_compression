@@ -2034,8 +2034,11 @@ class Api:
         # "26 files, 90 GB, saves 3 GB" when the truth was "6 files, 12.6 GB ->
         # 6.4 GB". So these are totalled separately and it is these the UI leads on.
         work_src = work_out = 0
+        trials = pipeline.Ledger(config)     # an encode already tried and thrown away is a skip
         for info, size in self._probes:
             mode, _outcome, target = pipeline.decide(config, info)
+            if mode is Mode.SHRINK and trials.trial_says_skip(info.path, target):
+                mode = None
             predicted = pipeline.predict_output_bytes(config, info, size, mode, target)
             if mode in (Mode.SHRINK, Mode.TRANSCODE):
                 reencoded += 1
@@ -2530,7 +2533,10 @@ class Api:
             info = probe_by_path.get(f)
             if info is None or not info.ok:
                 return not cache_complete
-            return pipeline.decide(config, info)[0] in (Mode.SHRINK, Mode.TRANSCODE)
+            mode, _o, target = pipeline.decide(config, info)
+            if mode is Mode.SHRINK and run_ledger.trial_says_skip(f, target):
+                return False                     # tried before, would be thrown away again
+            return mode in (Mode.SHRINK, Mode.TRANSCODE)
 
         work_files = [f for f in files if _is_work(f)]
         work_names = {f.name for f in work_files}

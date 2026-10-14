@@ -189,6 +189,9 @@ class RunConfig:
     # True once this run is known to encode H.265 in HARDWARE (set by
     # pipeline.with_hardware, never by hand): hardware gets the larger budget.
     hevc_hardware: bool = False
+    # True once this run is known to encode in hardware at all (any codec): its
+    # output size is then predictable before encoding (see model.HW_LANDING).
+    hardware: bool = False
     av1_factor_hd: float = AV1_FACTOR_HD
     av1_factor_4k: float = AV1_FACTOR_4K
     av1_factor_8k: float = AV1_FACTOR_8K

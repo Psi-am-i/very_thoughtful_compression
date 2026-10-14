@@ -1,0 +1,119 @@
+"""Encodes that would be thrown away are not done — or not done twice.
+
+11 Oct 2026: four films with 1.5-4.4 Mbps of DTS audio were encoded (video -27%)
+and discarded by the 25% min-saving gate (file -20%), on two runs in a row. Two
+fixes: a hardware run predicts the whole-file saving before encoding, and every
+discarded encode is remembered so the same encode is not repeated.
+
+Run:  pytest tests/test_wasted_encodes.py
+"""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from dataclasses import replace
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from vtc import encode, pipeline  # noqa: E402
+from vtc.config import RunConfig, SourceAction  # noqa: E402
+from vtc.ffprobe import AudioTrack, MediaInfo  # noqa: E402
+from vtc.ledger import Ledger  # noqa: E402
+from vtc.model import OutCodec, Tier  # noqa: E402
+from vtc.pipeline import process_file  # noqa: E402
+from vtc.result import EncodeResult, Mode, Outcome  # noqa: E402
+
+
+def _saving_mr_banks(path=Path("/lib/Saving Mr. Banks.mp4")):
+    """The real numbers from the 11 Oct run (ffprobe): 720p, video 4,705 kbps,
+    one DTS 5.1 track at 1,536 kbps, container 6,226 kbps."""
+    return MediaInfo(path=path, ok=True, vcodec="h264", width=1280, height=536, fps=23.976,
+                     bit_rate=4_705_343, container_bit_rate=6_225_738, duration=7500.0,
+                     audio=[AudioTrack(index=1, codec="dts", channels=6)], audio_bps=1_536_000)
+
+
+def _cfg(**kw):
+    return RunConfig(src=Path("/lib"), out_codec=OutCodec.H264, tier=Tier.STELLAR,
+                     min_saving_ratio=0.75, **kw)
+
+
+# ── 1. hardware predicts the whole-file saving ────────────────────────────────
+def test_hardware_skips_a_file_whose_audio_sinks_the_saving():
+    info = _saving_mr_banks()
+    sw = _cfg()
+    hw = pipeline.with_hardware(sw, "h264_videotoolbox")
+    assert pipeline.decide(sw, info)[0] is Mode.SHRINK, "software is not gated by prediction"
+    mode, outcome, _ = pipeline.decide(hw, info)
+    assert mode is None and outcome is Outcome.SKIP_MIN_SAVING, (mode, outcome)
+
+
+def test_hardware_still_encodes_when_the_whole_file_clears_the_bar():
+    info = replace(_saving_mr_banks(), bit_rate=12_000_000, container_bit_rate=12_200_000,
+                   audio_bps=200_000)
+    hw = pipeline.with_hardware(_cfg(), "h264_videotoolbox")
+    assert pipeline.decide(hw, info)[0] is Mode.SHRINK
+
+
+# ── 2. a discarded encode is remembered ───────────────────────────────────────
+def _run_once(monkeypatch, cfg, src, target, calls):
+    info = MediaInfo(path=src, ok=True, vcodec="h264", width=1920, height=1080,
+                     fps=24.0, bit_rate=8_000_000, duration=60.0)
+    monkeypatch.setattr(pipeline, "decide", lambda *a, **k: (Mode.SHRINK, None, target))
+    monkeypatch.setattr(encode, "resolve_container", lambda *a, **k: pipeline.Container.MP4)
+
+    def fake(config, info, mode, src_file, tmp, *a, **k):
+        calls.append(target)
+        size = int(src_file.stat().st_size * 0.85)          # only 15% smaller: thrown away
+        Path(tmp).write_bytes(b"x" * size)
+        return EncodeResult(ok=True, out_path=tmp, out_bytes=size)
+    monkeypatch.setattr(encode, "run_encode", fake)
+    return process_file(cfg, Ledger(cfg), None, src, probed={src: info})
+
+
+def test_a_thrown_away_encode_is_not_repeated(monkeypatch):
+    d = Path(tempfile.mkdtemp())
+    src = d / "film.mkv"
+    src.write_bytes(b"s" * 10_000)
+    calls: list = []
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+
+    r1 = _run_once(monkeypatch, cfg, src, 4000, calls)
+    assert r1.outcome is Outcome.SKIP_MIN_SAVING and calls == [4000]
+
+    # A different run-wide setting (it changes the ledger signature, as the modern
+    # re-encode switch did on 11 Oct) must not cause the same encode again.
+    cfg2 = replace(cfg, reencode_modern=True)
+    r2 = _run_once(monkeypatch, cfg2, src, 4000, calls)
+    assert r2.outcome is Outcome.SKIP_MIN_SAVING and calls == [4000], "encoded twice"
+    assert any("not tried again" in n.message for n in r2.notes)
+
+    # A LOWER target (a tighter tier) could clear the bar: that one is tried.
+    cfg3 = replace(cfg, reencode_modern=False, tier=Tier.OK)
+    _run_once(monkeypatch, cfg3, src, 3000, calls)
+    assert calls == [4000, 3000]
+
+    # A looser saving answer could pass the old result: tried again too.
+    cfg4 = replace(cfg, min_saving_ratio=0.90, tier=Tier.GOOD)
+    _run_once(monkeypatch, cfg4, src, 4000, calls)
+    assert calls == [4000, 3000, 4000]
+    src.unlink(missing_ok=True)
+
+
+def test_forget_and_clear_drop_the_trials_too(monkeypatch):
+    d = Path(tempfile.mkdtemp())
+    src = d / "film.mkv"
+    src.write_bytes(b"s" * 10_000)
+    calls: list = []
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+    _run_once(monkeypatch, cfg, src, 4000, calls)
+    led = Ledger(cfg)
+    assert led.trial_says_skip(src, 4000)
+    led.forget({str(src.resolve())})
+    assert not Ledger(cfg).trial_says_skip(src, 4000), "Forget must forget the trial"
+
+    _run_once(monkeypatch, cfg, src, 4000, calls)
+    assert Ledger(cfg).trial_says_skip(src, 4000)
+    Ledger(cfg).clear()
+    assert not Ledger(cfg).trial_says_skip(src, 4000), "Clear history must clear trials"

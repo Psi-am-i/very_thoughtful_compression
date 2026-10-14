@@ -23,7 +23,7 @@ from . import encode, netmove
 from .config import AudioPolicy, Container, OutputMode, RunConfig, SourceAction
 from .ffprobe import MediaInfo, probe
 from .ledger import Ledger
-from .model import OutCodec, capped_dims, classify_codec, over_target, target_kbps
+from .model import HW_LANDING, OutCodec, capped_dims, classify_codec, over_target, target_kbps
 from .model import CodecCategory
 from .result import EncodeResult, FileDetail, FileResult, Mode, Note, Outcome, ProgressCB
 
@@ -242,6 +242,11 @@ def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | N
         #      H.264 -> H.264, where the target sits near the source bitrate.
         worth = (over_target(src_kbps, decision_target, config.tier_over_tolerance)
                  and decision_target <= src_kbps * config.min_saving_ratio)
+        if worth and not _whole_file_worth(config, info, tgt(clamp=True)):
+            # The video would shrink enough; the FILE would not (audio carried over).
+            if config.remux_to_mp4 and not already_mp4:
+                return (Mode.REMUX, None, 0)
+            return (None, Outcome.SKIP_MIN_SAVING, 0)
         if config.remux_to_mp4 and not already_mp4:
             return (Mode.SHRINK, None, tgt(clamp=True)) if worth else (Mode.REMUX, None, 0)
         if worth:
@@ -272,7 +277,8 @@ def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | N
         if config.modern_eligible(info.vcodec):
             decision_target = tgt(clamp=False)
             worth = (over_target(src_kbps, decision_target, config.modern_over_tolerance)
-                     and decision_target <= src_kbps * config.min_saving_ratio)
+                     and decision_target <= src_kbps * config.min_saving_ratio
+                     and _whole_file_worth(config, info, tgt(clamp=True)))
             if worth and config.picked_for_modern(info.path):
                 return (Mode.SHRINK, None, tgt(clamp=True))
             if worth:
@@ -648,10 +654,35 @@ def plan(config: RunConfig) -> list[PlanRow]:
 
 
 def with_hardware(config: RunConfig, hw_encoder: str | None) -> RunConfig:
-    """`config` marked for hardware H.265 pricing when that is what will encode it
-    (see HW_HEVC_SCALE). Idempotent; a no-op for software, H.264 and AV1."""
-    on = bool(hw_encoder) and config.out_codec is OutCodec.H265
-    return config if config.hevc_hardware == on else replace(config, hevc_hardware=on)
+    """`config` marked for what will really encode it: `hardware` for any hardware
+    encoder, `hevc_hardware` for H.265 pricing (see HW_HEVC_SCALE). Idempotent."""
+    hw = bool(hw_encoder)
+    hevc = hw and config.out_codec is OutCodec.H265
+    if config.hardware == hw and config.hevc_hardware == hevc:
+        return config
+    return replace(config, hardware=hw, hevc_hardware=hevc)
+
+
+def _whole_file_worth(config: RunConfig, info: MediaInfo, target: int) -> bool:
+    """Would a HARDWARE encode at `target` clear the min-saving gate on the WHOLE file?
+
+    The worth gate in decide() compares VIDEO bitrates, but the post-encode size gate
+    compares FILES — audio and subtitles included, and copied as they are. Measured
+    11 Oct: four films with 1.5-4.4 Mbps of DTS each were encoded (video -27%) and
+    thrown away (file -20%, under the 25% bar), twice. Hardware lands on its target
+    (HW_LANDING), so this is knowable up front. Software is not gated here: capped CRF
+    often lands far below its ceiling, and a prediction would skip files that shrink —
+    the trial memory (Ledger.trial_*) covers software instead.
+    """
+    if not config.hardware or config.forces_software(info.path):
+        return True
+    dur = info.duration or 0.0
+    size = info.container_bit_rate / 8.0 * dur
+    if size <= 0 or not info.bit_rate:
+        return True                          # cannot split video from the rest: allow
+    pred = predict_output_bytes(config, info, int(size), Mode.SHRINK,
+                                int(target * HW_LANDING))
+    return pred < size * config.min_saving_ratio
 
 
 # ── Per-file processing ───────────────────────────────────────────────────────
@@ -701,6 +732,16 @@ def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
         return r
 
     src_bytes = src_file.stat().st_size
+    # Already encoded once, at a target no higher than this, and thrown away for too
+    # small a saving: the same encode would come out the same. Skip it, and say when.
+    if mode is Mode.SHRINK and ledger.enabled:
+        tried = ledger.trial_says_skip(src_file, target)
+        if tried:
+            pct = round((1 - tried["out"] / tried["src"]) * 100) if tried["src"] else 0
+            ledger.add(lkey)
+            return FileResult(src_file, Outcome.SKIP_MIN_SAVING, src_bytes=src_bytes,
+                              notes=[Note("NOTE", f"encoded on {tried['date']} and only "
+                                                  f"{pct}% smaller — not tried again")])
     # Encode to LOCAL scratch, never onto the (possibly network) output volume —
     # ffmpeg writes the output incrementally and streaming those writes over a share
     # is punishing. The finished file is moved to the destination once, below.
@@ -732,6 +773,8 @@ def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
         r = FileResult(src_file, Outcome.SKIP_MIN_SAVING)
         if ledger.enabled:
             ledger.add(lkey)
+            if mode is Mode.SHRINK:
+                ledger.trial_add(src_file, target, res.out_bytes, src_bytes)
         return r
 
     # Validity gate. Placement is about to do the one irreversible thing — overwrite
