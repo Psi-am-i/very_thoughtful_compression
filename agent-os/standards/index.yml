@@ -1,0 +1,11 @@
+# Agent OS Standards Index
+
+engine:
+  output-frame-and-dimensions:
+    description: Price targets on the output frame, in display dimensions
+  skip-outcomes:
+    description: Named Outcome per skip, and which ones the ledger settles
+  tunable-constants:
+    description: What a measured constant must state before it ships
+  vtc-tags:
+    description: Identifying our own output, and the MP4 metadata requirements
