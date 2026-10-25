@@ -28,6 +28,10 @@ setTimeout(()=>{
   ck('a.mkv row shows its own numbers', statsOf('a.mkv'), '108 fps · 8.0 Mbps · 3.6×');
   ck('c.mkv row shows its own numbers', statsOf('c.mkv'), '41 fps · 2.5 Mbps · 1.4×');
   ck('a row updates its percentage in place', /processing · 12%/.test(rowOf('a.mkv').textContent), true);
+  // ffmpeg follows every out_time line with a `progress=` line, which arrives as a
+  // null frac. It used to reset the row to 0% (25 Oct: four rows all at "0%").
+  w.pgFile('a.mkv', null, {fps:'110', bitrate:'8000', speed:'3.7x'});
+  ck('a stats-only frame keeps the percentage', /processing · 12%/.test(rowOf('a.mkv').textContent), true);
   ck('the shared single-file line is gone', !!$('#pg-stats') || !!$('#pg-cur-n'), false);
   // one finishes: it leaves the flight, the others stay
   w.pgDone1({f:'b.mkv', t:'ok'});

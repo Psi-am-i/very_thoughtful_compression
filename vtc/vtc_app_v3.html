@@ -6518,7 +6518,11 @@ function pgFile(name, frac, stats){
   // one file showed as processing and the rest silently vanished from the list,
   // even though the Stop button was already saying "files in flight" (plural).
   // So keep a map of everything currently being worked on.
-  const f=(frac==null?0:Math.max(0,Math.min(1,frac)));
+  // A null frac is a stats-only frame (ffmpeg's `progress=` line follows every
+  // out_time line). It carries no position, so it must not reset the file to 0% —
+  // reading it as 0 left every row showing "processing · 0%" whatever the real figure.
+  const prev = (name && PG.flight[name] !== undefined) ? PG.flight[name] : 0;
+  const f=(frac==null?prev:Math.max(0,Math.min(1,frac)));
   if(name){
     const known = PG.flight[name] !== undefined;
     PG.flight[name] = f;

@@ -801,6 +801,13 @@ _BRIDGE_JS = r"""
     // ...but only the files being WORKED ON move the progress bar. The rest are
     // instant skips; counting them made the bar race to 90% and then crawl.
     if(r.work !== false) pgDone1({ f:r.name, t:r.t, sev:r.sev, problem:r.problem, detail:r.detail });
+    else if(PG && PG.flight && PG.flight[r.name] !== undefined){
+      // Not counted, but it was in flight: take it off the strip, or its row says
+      // "processing" for the rest of the run.
+      delete PG.flight[r.name]; delete PG.stats[r.name];
+      PG.tags[r.name] = {t:r.t, sev:r.sev, star:false, detail:r.detail||r.d||''};
+      pgRenderList();
+    }
   };
   window.__vtcOnDone = (summary)=>{
     pgFinish();
@@ -2558,6 +2565,13 @@ class Api:
             mode, _o, target = pipeline.decide(config, info)
             if mode is Mode.SHRINK and run_ledger.trial_says_skip(f, target):
                 return False                     # tried before, would be thrown away again
+            if mode is Mode.REMUX:
+                # A remux is real work too: on a network share a 3 GB file is read,
+                # rewritten and copied back, minutes each. Left out, a folder of them
+                # showed "0 files" and a bar that never moved while they ran. The one
+                # remux process_file skips is into the container the file is already in.
+                ext = ".mkv" if encode.resolve_container(config, info) is Container.MKV else ".mp4"
+                return pipeline.output_path(config, f, ext) != f
             return mode in (Mode.SHRINK, Mode.TRANSCODE)
 
         work_files = [f for f in files if _is_work(f)]
