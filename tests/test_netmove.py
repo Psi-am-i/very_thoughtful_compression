@@ -54,6 +54,34 @@ def test_robust_move_cross_device_copies_and_swaps(monkeypatch):
     print("  ok  cross-volume move -> chunked copy + atomic swap, no .part left")
 
 
+def test_robust_move_reports_copy_progress(monkeypatch):
+    """A cross-volume copy tells the caller how far it has got, ending at 100%, so the
+    progress row can say "copying" instead of sitting silent for minutes."""
+    monkeypatch.setattr(netmove, "_CHUNK", 1024)
+    d = _tmp()
+    src, dst = d / "movie.src", d / "out" / "movie.mkv"
+    src.write_bytes(b"D" * 8192)
+    real_replace = os.replace
+    def fake_replace(a, b):
+        if not str(a).endswith(".vtcpart"):
+            raise OSError(errno.EXDEV, "cross-device")
+        return real_replace(a, b)
+    monkeypatch.setattr(netmove.os, "replace", fake_replace)
+    seen = []
+    netmove.robust_move(src, dst, poll=0.01, on_copy=seen.append)
+    assert seen[0] == 0.0 and seen[-1] == 1.0
+    assert seen == sorted(seen)
+
+
+def test_same_volume_rename_reports_nothing():
+    d = _tmp()
+    src, dst = d / "a", d / "b"
+    src.write_bytes(b"x")
+    seen = []
+    netmove.robust_move(src, dst, on_copy=seen.append)
+    assert seen == []
+
+
 def test_copy_chunked_moves_all_bytes(monkeypatch):
     monkeypatch.setattr(netmove, "_CHUNK", 1024)
     d = _tmp()

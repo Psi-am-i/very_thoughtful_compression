@@ -804,7 +804,7 @@ _BRIDGE_JS = r"""
     else if(PG && PG.flight && PG.flight[r.name] !== undefined){
       // Not counted, but it was in flight: take it off the strip, or its row says
       // "processing" for the rest of the run.
-      delete PG.flight[r.name]; delete PG.stats[r.name];
+      delete PG.flight[r.name]; delete PG.stats[r.name]; if(PG.copy) delete PG.copy[r.name];
       PG.tags[r.name] = {t:r.t, sev:r.sev, star:false, detail:r.detail||r.d||''};
       pgRenderList();
     }

@@ -41,6 +41,11 @@ setTimeout(()=>{
   ck('...and is marked done', /done/.test(rows2.find(r=>/b\.mkv/.test(r.textContent)).textContent), true);
   ck('progress counts the work cohort', $('#pg-done').textContent+' of '+$('#pg-total').textContent, '1 of 4');
 
+  // After the encode, the copy onto the destination reports on the same row.
+  w.pgFile('c.mkv', 1, {});
+  w.pgFile('c.mkv', 0.4, {phase:'copy', to:'/Volumes/Beast 8TB'});
+  ck('the copy back shows on the row', /copying to Beast 8TB · 40%/.test(rowOf('c.mkv').textContent), true);
+  ck('...without pulling the encode figure back', w.eval("PG.flight['c.mkv']"), 1);
   // Reported from a real run: a `converted/` folder beside the originals puts the
   // SAME filename in the queue twice. Keying in-flight by name lit up every copy,
   // so one encoding file showed as two rows both saying "processing".

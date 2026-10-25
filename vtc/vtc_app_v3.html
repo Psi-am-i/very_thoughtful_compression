@@ -6522,6 +6522,18 @@ function pgFile(name, frac, stats){
   // out_time line). It carries no position, so it must not reset the file to 0% —
   // reading it as 0 left every row showing "processing · 0%" whatever the real figure.
   const prev = (name && PG.flight[name] !== undefined) ? PG.flight[name] : 0;
+  // The copy onto the destination, after the encode. Its own figure on the row
+  // ("copying to Beast 8TB · 40%"); the encode's 100% stays what the bar counts.
+  if(name && stats && stats.phase==='copy'){
+    PG.copy = PG.copy || {};
+    PG.copy[name] = { f:(frac==null?0:Math.max(0,Math.min(1,frac))),
+                      to:String(stats.to||'').replace(/\/+$/,'').split(/[\/\\]/).pop() || 'destination' };
+    if(PG.flight[name] === undefined){ PG.flight[name] = 1; pgRenderList(); }
+    const box=$('#pg-recent');
+    const rows=box ? box.querySelectorAll(`.pg-r.cur[data-n="${encodeURIComponent(name)}"]`) : [];
+    rows.forEach(r=>{ const t=r.querySelector('.pg-r-t'); if(t) t.innerHTML=pgCurLabel(name); });
+    return;
+  }
   const f=(frac==null?prev:Math.max(0,Math.min(1,frac)));
   if(name){
     const known = PG.flight[name] !== undefined;
@@ -6556,6 +6568,8 @@ function pgCurLabel(name){
   const fl = PG.flight ? PG.flight[name] : undefined;
   const st = PG.stats ? PG.stats[name] : '';
   const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const cp = PG.copy ? PG.copy[name] : undefined;
+  if(cp) return `copying to ${esc(cp.to)} · ${Math.round(cp.f*100)}%`;
   return (fl!==undefined ? `processing · ${Math.round(fl*100)}%` : 'processing')
     + (st ? `<span class="pg-r-s">${esc(st)}</span>` : '');
 }
@@ -6563,7 +6577,7 @@ function pgDone1(row){
   // update the smoothed seconds-per-file from how long THIS file actually took
   const now=Date.now(); const dt=(now-(PG.lastDone||PG.t0))/1000; PG.lastDone=now;
   if(dt>0.05) PG.spf = PG.spf>0 ? 0.3*dt + 0.7*PG.spf : dt;     // EMA (0.3 new / 0.7 history)
-  if(row && row.f){ delete PG.flight[row.f]; delete PG.stats[row.f]; }   // no longer in flight
+  if(row && row.f){ delete PG.flight[row.f]; delete PG.stats[row.f]; if(PG.copy) delete PG.copy[row.f]; }   // no longer in flight
   PG.done++; PG.curFrac=0;
   $('#pg-done').textContent=PG.done.toLocaleString();
   const frac=PG.total?PG.done/PG.total:0;

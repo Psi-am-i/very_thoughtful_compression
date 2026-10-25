@@ -318,7 +318,8 @@ def _archive_dest(config: RunConfig, src_file: Path) -> Path:
 
 
 def _place(config: RunConfig, src_file: Path, out: Path, tmp: Path,
-           res: EncodeResult, notify: netmove.NotifyCB | None = None) -> list[Note]:
+           res: EncodeResult, notify: netmove.NotifyCB | None = None,
+           on_copy: Callable[[float], None] | None = None) -> list[Note]:
     """Move tmp->out, relocate sidecars, and handle the original. Returns notes.
 
     Critical ordering: when the output lands on the SAME path as the source (an
@@ -355,7 +356,7 @@ def _place(config: RunConfig, src_file: Path, out: Path, tmp: Path,
         _archive_original()
 
     out.parent.mkdir(parents=True, exist_ok=True)
-    netmove.robust_move(tmp, out, notify=notify, abort=abort_requested)
+    netmove.robust_move(tmp, out, notify=notify, abort=abort_requested, on_copy=on_copy)
     # Relocate any sidecar .srt files the encoder wrote next to the (local) temp.
     # shutil.move, not Path.rename: the destination is often a different volume than
     # the local scratch, and os.rename across filesystems throws EXDEV and hangs the run.
@@ -839,9 +840,14 @@ def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
     # path, so the retry goes straight to the move; DELETE unlinks only after a move
     # has succeeded.
     enospc_tries = 0
+    # The copy onto a network share is minutes for a big file. Report it on the
+    # file's own progress row, marked as the copy, so it does not read as a hang.
+    copy_to = str(netmove._volume_root(out) or out.parent)
+    on_copy = ((lambda frac: progress(src_file.name, frac, {"phase": "copy", "to": copy_to}))
+               if progress else None)
     while True:
         try:
-            notes = _place(config, src_file, out, tmp, res, notify=notify)
+            notes = _place(config, src_file, out, tmp, res, notify=notify, on_copy=on_copy)
             break
         except netmove.Aborted:
             # The user aborted while the destination was stuck/waiting. Like an aborted

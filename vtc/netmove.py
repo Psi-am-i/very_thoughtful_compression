@@ -272,13 +272,16 @@ def _copy_chunked(src: Path, part: Path, state: dict, abort: AbortCB | None) -> 
 def robust_move(src: Path, dst: Path, *, notify: NotifyCB | None = None,
                 abort: AbortCB | None = None, stall: float = _STALL_S,
                 poll: float = _POLL_S, reachable: Callable[[Path], bool] | None = None,
-                clock: Callable[[], float] = time.monotonic) -> None:
+                clock: Callable[[], float] = time.monotonic,
+                on_copy: Callable[[float], None] | None = None) -> None:
     """Move `src` onto `dst`, surviving a stalled/missing destination volume.
 
     Same volume: an instant atomic rename. Cross volume: a chunked, watched copy
     to a ``.vtcpart`` sibling then an atomic swap. `notify(event, path)` is called
     with STUCK/BACK around any wait so the caller can inform the user; `abort`, if
-    given, lets a *not-fully-hung* copy bail between chunks.
+    given, lets a *not-fully-hung* copy bail between chunks. `on_copy(frac)`, if
+    given, is told how far a cross-volume copy has got, once per poll — a same-volume
+    rename has nothing to report.
 
     Raises OSError on a genuine copy failure (and leaves the original in place —
     nothing is deleted until the destination file is safely swapped in). `Aborted`
@@ -310,6 +313,18 @@ def robust_move(src: Path, dst: Path, *, notify: NotifyCB | None = None,
         pass
 
     state = {"copied": 0, "ts": clock(), "done": False, "err": None}
+    try:
+        total = src.stat().st_size
+    except OSError:
+        total = 0
+
+    def _report() -> None:
+        if on_copy and total > 0:
+            try:
+                on_copy(min(1.0, state["copied"] / total))
+            except Exception:  # noqa: BLE001 — a display callback must not break a move
+                pass
+    _report()
     worker = threading.Thread(
         target=_copy_chunked, args=(src, part, state, abort), daemon=True)
     worker.start()
@@ -319,6 +334,7 @@ def robust_move(src: Path, dst: Path, *, notify: NotifyCB | None = None,
     stuck = False
     while worker.is_alive():
         worker.join(poll)
+        _report()
         idle = clock() - state["ts"]
         if not stuck and idle >= stall:
             stuck = True
