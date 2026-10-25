@@ -15,6 +15,7 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 3. **Progress window fixes** (seen 2026-10-25, screenshot of a jobs = 2 run):
    - The counter stayed at `0 / 172` after two files had failed. Failures do not move it.
    - The row marked PROCESSING (Home S02E07) was not the file ffmpeg was working on (SNL S02E04), while the button said "2 files in flight". Only one row was highlighted. This is TEST-PLAN A5.2.
+   - **Remuxes are not counted as work** (`_is_work` in `webapp.py` counts only SHRINK/TRANSCODE). A folder whose remaining jobs are remuxes shows "0 files to process" and the bar never moves, while each 3.4 GB remux over NFS takes about 7 min (read, write to scratch, copy back). Seen 2026-10-25 on The Celebrity Traitors – Uncloaked: queue 0 of 7, three remuxes ran.
    - Copying a finished file back to the destination shows no progress at all. A 3.3 GB copy over NFS looks like a hang.
    - ETA read 112 h for 172 files at the start of the run. Check it against the files actually encoded once the run ends.
 4. **Confirm screen: show destination free space** against the largest output, so a full disk is visible before Start (the run-time banner is the fallback).
