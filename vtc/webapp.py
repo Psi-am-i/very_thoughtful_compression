@@ -882,6 +882,28 @@ _BRIDGE_JS = r"""
     el._hideT = setTimeout(()=>{ el.style.transform = 'translateY(-100%)'; }, 3200);
   };
 
+  // A volume too full for the next file. The run waits rather than failing every
+  // file in turn; freeing space lets it continue on its own.
+  window.__vtcVolumeFull = (path, d)=>{
+    const el = volBanner();
+    const name = (d&&d.name) || String(path||'the output volume').replace(/\/+$/,'').split('/').pop() || path;
+    const gb = b => (Number(b||0)/1e9).toFixed(1)+' GB';
+    el.style.background = 'linear-gradient(#ffd257,#f4b41a)';
+    el.innerHTML = '⚠️ <b>'+name+'</b> is full — '+gb(d&&d.free)+' free, the next file needs '
+      + gb(d&&d.need)+'. Paused: free up space and the run continues on its own. '
+      + '<span style="opacity:.7">(or use Stop now — this file’s original is untouched)</span>';
+    el.style.transform = 'translateY(0)';
+    clearTimeout(el._hideT);
+  };
+  window.__vtcVolumeRoom = ()=>{
+    const el = volBanner();
+    el.style.background = 'linear-gradient(#b8f0c0,#7fd897)';
+    el.innerHTML = '✓ Space freed — continuing…';
+    el.style.transform = 'translateY(0)';
+    clearTimeout(el._hideT);
+    el._hideT = setTimeout(()=>{ el.style.transform = 'translateY(-100%)'; }, 3200);
+  };
+
   // ── Resume an interrupted run ────────────────────────────────────────────────
   // If a previous run was cut off mid-flight (crash / force-quit / reboot — e.g. the
   // only way out of a fully-hung network move), offer to continue it. The ledger makes
@@ -2680,12 +2702,27 @@ class Api:
             _emit_eta()                             # file boundary: the honest moment
             eta_state["file_t0"] = last["eta"] = _time.monotonic()
 
-        def notify(event, path):
-            """Placement told us the output volume went missing/stuck (or came back).
-            Raise a banner in the UI so the user can reconnect the share and let the
-            run continue on its own — a stalled network move is the one thing that can
-            otherwise look like a frozen app (see the S02E01 incident)."""
+        def notify(event, path, detail=None):
+            """Placement told us the output volume went missing/stuck, or a volume is
+            too full for the next file (or either cleared). Raise a banner in the UI so
+            the user can reconnect the share or free space and let the run continue on
+            its own — otherwise both look like a frozen app (the S02E01 incident; the
+            25 Oct full Beast 8TB)."""
             if not self.window:
+                return
+            if event in (netmove.FULL, netmove.ROOM):
+                log.warning("volume %s: %s %s", event, path, detail or "")
+                if event == netmove.FULL:
+                    # Scratch is not under /Volumes: name it for what it is, not by its
+                    # temp folder ("vtcwork" would tell nobody which disk to clear).
+                    detail = dict(detail or {})
+                    if sys.platform == "darwin" and not str(path).startswith("/Volumes/"):
+                        detail["name"] = "This Mac's startup disk"
+                    self.window.evaluate_js(
+                        f"window.__vtcVolumeFull && window.__vtcVolumeFull("
+                        f"{json.dumps(path)}, {json.dumps(detail or {})})")
+                else:
+                    self.window.evaluate_js("window.__vtcVolumeRoom && window.__vtcVolumeRoom()")
                 return
             self._volume_stuck = (event == netmove.STUCK)
             fn = "__vtcVolumeStuck" if event == netmove.STUCK else "__vtcVolumeBack"

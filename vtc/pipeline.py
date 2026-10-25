@@ -8,6 +8,7 @@ file. Mirrors process_one / _process_one_impl in the bash script.
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import shutil
@@ -567,6 +568,23 @@ def modern_review(config: RunConfig, probed, top_n: int = 200) -> dict:
     }
 
 
+# Kept free on top of a file's own size when checking for room: a disk filled to the
+# last byte misbehaves (the filesystem's own metadata, the ledger append, the report).
+SPACE_HEADROOM = 256 * 1024 * 1024
+
+
+def space_needed(config: RunConfig, info: MediaInfo, size: int,
+                 mode: Mode | None, target_kbps_: int) -> int:
+    """Bytes a volume must have free to take this file's output.
+
+    The prediction plus 5% and a fixed headroom. It uses the full target, not where
+    hardware usually lands: overestimating costs a short wait, underestimating costs
+    a failed copy at the end of the encode.
+    """
+    pred = predict_output_bytes(config, info, size, mode, target_kbps_)
+    return int(pred * 1.05) + SPACE_HEADROOM
+
+
 def _running_total(values):
     total = 0.0
     for v in values:
@@ -748,6 +766,17 @@ def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
     TMPROOT.mkdir(parents=True, exist_ok=True)
     tmp = TMPROOT / f".{out.stem}.{os.getpid()}.{id(src_file) & 0xffff}{ext}"
 
+    # Room check, BEFORE spending the encode. The new file needs its full size on the
+    # destination even when it replaces the source in place: it is copied in beside the
+    # original and swapped, and the original's bytes are freed only after that. Scratch
+    # needs the same while it is being written. A disk that is short waits here with a
+    # banner instead of failing this file and every one after it (25 Oct: Beast 8TB at
+    # 161 MB free failed each 3.3 GB remux only after it had been written).
+    need = space_needed(config, info, src_bytes, mode, target)
+    for d in (TMPROOT, out.parent):
+        if not netmove.wait_for_space(d, need, notify=notify, give_up=stop_requested):
+            return None                           # stopped while waiting: nothing written
+
     res = encode.run_encode(config, info, mode, src_file, tmp, target, hw_encoder, container, progress)
     if not res.ok:
         tmp.unlink(missing_ok=True)
@@ -803,17 +832,47 @@ def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
     # current file" never gets its chance and the UI freezes on the last frame with no
     # completion event. Report it as an ERROR row (retryable) and keep the encoded temp
     # in scratch so nothing that was computed is lost.
-    try:
-        notes = _place(config, src_file, out, tmp, res, notify=notify)
-    except netmove.Aborted:
-        # The user aborted while the destination was stuck/waiting. Like an aborted
-        # encode, that is the user's own doing, not a failed file: drop it (the temp
-        # is left in scratch, the original untouched) rather than logging an ERROR.
-        tmp.unlink(missing_ok=True)
-        return None
-    except OSError as e:
-        return FileResult(src_file, Outcome.ERROR, src_bytes=src_bytes,
-                          notes=[Note("ERROR", f"could not write output to {out.parent}: {e}")])
+    #
+    # A disk that fills anyway (the size was a prediction, and other things write to
+    # the same disk) waits for room and retries rather than failing. Retrying _place is
+    # safe: an original already archived on the first attempt no longer exists at its
+    # path, so the retry goes straight to the move; DELETE unlinks only after a move
+    # has succeeded.
+    enospc_tries = 0
+    while True:
+        try:
+            notes = _place(config, src_file, out, tmp, res, notify=notify)
+            break
+        except netmove.Aborted:
+            # The user aborted while the destination was stuck/waiting. Like an aborted
+            # encode, that is the user's own doing, not a failed file: drop it (the temp
+            # is left in scratch, the original untouched) rather than logging an ERROR.
+            tmp.unlink(missing_ok=True)
+            return None
+        except OSError as e:
+            if e.errno == errno.ENOSPC and tmp.exists():
+                want = tmp.stat().st_size + SPACE_HEADROOM
+                log.warning("no space for %s on %s — waiting for room", out.name, out.parent)
+                have = netmove.free_bytes(out.parent)
+                if have is not None and have >= want:
+                    # The disk reports room it then refuses to write (a quota, or a
+                    # share whose free figure is stale). Waiting would never end and
+                    # never show a banner, so after a few tries this file fails.
+                    enospc_tries += 1
+                    if enospc_tries >= 3:
+                        return FileResult(src_file, Outcome.ERROR, src_bytes=src_bytes,
+                                          notes=[Note("ERROR", f"{out.parent} is full (it reports "
+                                                      f"{have / 1e9:.1f} GB free but refuses the write) "
+                                                      f"— original left untouched")])
+                    time.sleep(netmove._SPACE_POLL_S)
+                    continue
+                if netmove.wait_for_space(out.parent, want, notify=notify,
+                                          give_up=stop_requested):
+                    continue
+                tmp.unlink(missing_ok=True)       # stopped: original untouched
+                return None
+            return FileResult(src_file, Outcome.ERROR, src_bytes=src_bytes,
+                              notes=[Note("ERROR", f"could not write output to {out.parent}: {e}")])
     outcome = {Mode.SHRINK: Outcome.SHRINK, Mode.TRANSCODE: Outcome.TRANSCODE,
                Mode.REMUX: Outcome.REMUX}[mode]
     detail = _build_detail(config, info, mode, target, container, ext, src_file, res)

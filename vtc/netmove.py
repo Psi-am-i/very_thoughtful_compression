@@ -23,6 +23,7 @@ escaped by ending the process — which is why the app persists a resumable sess
 from __future__ import annotations
 
 import errno
+import logging
 import os
 import shutil
 import threading
@@ -30,11 +31,17 @@ import time
 from pathlib import Path
 from typing import Callable
 
-# Notify events sent to the caller (→ the UI banner). Two states only.
+log = logging.getLogger("vtc.netmove")
+
+# Notify events sent to the caller (→ the UI banner).
 STUCK = "stuck"     # destination volume is missing or not making progress
 BACK = "back"       # it responded again; the move is proceeding
+FULL = "full"       # a volume has too little free space for the next file
+ROOM = "room"       # space was freed; the run is proceeding
 
-NotifyCB = Callable[[str, str], None]   # (event, path) — event in {STUCK, BACK}
+# (event, path) for STUCK/BACK/ROOM. FULL alone adds a third argument, a dict of
+# {"free": bytes, "need": bytes}, so the banner can say how much to free.
+NotifyCB = Callable[..., None]
 AbortCB = Callable[[], bool]            # True -> give up now (between chunks only)
 
 # Copy 8 MiB at a time and flush each chunk, so a hung share blocks on a WRITE we
@@ -154,6 +161,90 @@ def _wait_for_volume(path: Path, notify: NotifyCB | None, abort: AbortCB | None,
     if notify:
         notify(BACK, str(path))
     return True
+
+
+def free_bytes(path: Path, timeout: float = _REACH_TIMEOUT_S) -> int | None:
+    """Free bytes on the volume under `path`, or None if it did not answer.
+
+    `statvfs` hangs on a stale network mount exactly as `stat` does, so it runs in a
+    throwaway daemon thread like :func:`_reachable`, measured at the nearest existing
+    ancestor (a New-folder destination may not have been created yet).
+    """
+    result: dict = {"free": None}
+
+    def _probe() -> None:
+        try:
+            root = _volume_root(path)
+            if root is not None and not root.is_dir():
+                return                          # volume gone: nothing to measure
+            d = Path(path)
+            for _ in range(64):
+                if d.is_dir() or d.parent == d:
+                    break
+                d = d.parent
+            result["free"] = shutil.disk_usage(d).free
+        except OSError:
+            pass
+
+    t = threading.Thread(target=_probe, daemon=True)
+    t.start()
+    t.join(timeout)
+    return result["free"] if not t.is_alive() else None
+
+
+# Free space is re-measured this often while a run waits for room. A person is freeing
+# space by hand, so seconds of latency do not matter; network chatter does.
+_SPACE_POLL_S = 10.0
+# Workers currently waiting for room, per volume. With jobs=2 both can be waiting on
+# the same full disk; ROOM is sent only when the LAST of them gets going, or the banner
+# would announce "continuing" while the other is still blocked.
+_space_waiters: dict[str, int] = {}
+_space_lock = threading.Lock()
+
+
+def wait_for_space(path: Path, need: int, notify: NotifyCB | None = None,
+                   give_up: AbortCB | None = None, poll: float | None = None,
+                   free: Callable[[Path], int | None] | None = None) -> bool:
+    """Block until the volume under `path` has `need` bytes free.
+
+    Returns True at once if it already has, and True once it does after a wait. Sends
+    FULL (with free/need) when it starts waiting and ROOM when the last waiter on that
+    volume gets going. ``give_up() -> True`` (the user stopped) ends the wait and
+    returns False. A volume that does not answer the measurement is not treated as
+    full: unreachable volumes are the STUCK guard's job, and waiting for space on a
+    vanished share would only hide the real problem.
+    """
+    measure = free or free_bytes
+    poll = _SPACE_POLL_S if poll is None else poll
+    have = measure(Path(path))
+    if have is None or have >= need:
+        return True
+    key = str(_volume_root(Path(path)) or path)
+    with _space_lock:
+        _space_waiters[key] = _space_waiters.get(key, 0) + 1
+    log.warning("%s has %.1f GB free, %.1f GB needed — waiting for space",
+                key, have / 1e9, need / 1e9)
+    if notify:
+        notify(FULL, key, {"free": have, "need": need})
+    ok = True
+    try:
+        while True:
+            if give_up and give_up():
+                ok = False
+                break
+            time.sleep(poll)
+            have = measure(Path(path))
+            if have is None or have >= need:
+                break
+    finally:
+        with _space_lock:
+            _space_waiters[key] -= 1
+            last = _space_waiters[key] <= 0
+            if last:
+                del _space_waiters[key]
+    if ok and last and notify:
+        notify(ROOM, key)
+    return ok
 
 
 def _copy_chunked(src: Path, part: Path, state: dict, abort: AbortCB | None) -> None:
