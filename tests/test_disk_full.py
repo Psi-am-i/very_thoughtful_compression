@@ -109,6 +109,7 @@ def _remux_case(monkeypatch):
         return EncodeResult(ok=True, out_path=tmp, out_bytes=len(_NEW))
     monkeypatch.setattr(encode, "run_encode", _fake_encode)
     monkeypatch.setattr(netmove, "_SPACE_POLL_S", 0)
+    monkeypatch.setattr(pipeline, "TMPROOT", d / "scratch")   # not the real scratch dir
     return d, src, cfg, encodes
 
 
