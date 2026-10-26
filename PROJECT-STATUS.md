@@ -16,6 +16,16 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 3. **Confirm screen: show destination free space** against the largest output, so a full disk is visible before Start (the run-time banner is the fallback).
 4. **Hardware preview warm-up: your call again.** You said yes on the 13 Oct finding (5 s hardware preview VMAF 64 vs 89 for the same cut from a 30 s encode). Re-measured 2026-10-25 with the shipping arguments, the lead-in made no difference: cut at 6 s, 63.2 alone vs 63.2 with 6 s of lead-in; cut at 18 s, 89.9 vs 90.3; cut at 20 s, 90.4 vs 90.8. A full 30 s encode also scores about 60 over its first 12 s. The 13 Oct files reproduce their own numbers, but their "long" clip does not match a long encode made today (VMAF 65 between them). One test separates warm-up from hard content: encode the clip twice back to back as one file and score the second pass's first 12 s. About 2 min, VideoToolbox, run when the app is idle. Not built until that answers.
 
+5. **Wasted hardware encodes: decision needed.** Measured 2026-10-26 on Beast (TV + Movies), every hardware H.265 shrink since the 14 Oct gate: 146 kept, 14 encoded and thrown away (`.vtc_trials.log`: 13 Superstore, 1 Fantasmas). All 14 saved 23.8–24.8% against the 25% bar. The size prediction itself is right (actual / predicted at full target: 0.997–1.001); the miss is `HW_LANDING = 0.97`, which prices hardware 3% under its target. On these 14 it landed at 0.997–1.001. Across the 146 kept, landing ran 0.924–1.002 (median 1.000; 20% below 0.97), so the "lowest measured" basis in the `model.py` comment is out of date. Options, counted on the same 160 files:
+
+   | `HW_LANDING` | wasted encodes avoided (of 14) | kept encodes that would have been skipped | their saving |
+   |---|---|---|---|
+   | 0.97 (now) | 0 | 0 | 0 |
+   | 0.99 | 9 | 1 | 0.5 GB |
+   | 1.00 | 14 | 3 | 2.1 GB |
+
+   Separate question: the 14 thrown away would each have saved about 24% (≈420 MB per Superstore episode, ≈6 GB in total), so they were discarded by the 25% bar, not by a bad prediction.
+
 ## Test plan (`docs/TEST-PLAN.md`)
 
 - **A — the 7 Oct build:** A1 toolbar, A2 walkthrough layout, A3 ignore step, A4 processing history, A5 progress window, A6 the original report. No results recorded yet.
