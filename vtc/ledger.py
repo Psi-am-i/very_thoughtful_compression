@@ -249,13 +249,36 @@ class Ledger:
                     pass
         return self._trials
 
+    def trial_would_keep(self, path: Path) -> bool:
+        """True if an encode of `path` was thrown away that today's settings would keep.
+
+        Such a file is in the ledger as settled, but only because of a bar that has
+        since moved (a looser saving answer, or the result margin added 26 Oct), so
+        it has to be looked at again. Stats the file only when it has a trial at all.
+        """
+        if self._path is None:
+            return False
+        trials = self._load_trials()
+        if not trials:
+            return False
+        try:
+            abspath = str(path.resolve())
+        except OSError:
+            return False
+        if not any(k[0] == abspath for k in trials):
+            return False
+        k = self.trial_key(path)
+        return any(t["src"] and t["out"] / t["src"] <= self._config.keep_ratio
+                   for t in trials.get(k, []))
+
     def trial_says_skip(self, path: Path, target_kbps: int) -> dict | None:
         """The earlier trial that settles this encode in advance, or None to encode.
 
         Settled only when the same file (size + mtime), shaped the same way, was
         already encoded at a target no higher than this one (2% slack) and still came
-        out too big for TODAY's saving bar. A lower target (a tighter tier) or a
-        looser saving answer could clear the bar, so those encode again.
+        out too big to KEEP under today's settings (`keep_ratio`). A lower target (a
+        tighter tier) or a looser saving answer could clear the bar, so those encode
+        again.
         """
         if self._path is None or target_kbps <= 0:
             return None
@@ -264,7 +287,7 @@ class Ledger:
             return None
         for t in self._load_trials().get(k, []):
             ratio = t["out"] / t["src"] if t["src"] else 0.0
-            if target_kbps * 1.02 >= t["target"] and ratio >= self._config.min_saving_ratio:
+            if target_kbps * 1.02 >= t["target"] and ratio > self._config.keep_ratio:
                 return t
         return None
 

@@ -388,3 +388,16 @@ def _run_all():
 
 if __name__ == "__main__":
     _run_all()
+
+
+def test_custom_saving_reaches_the_run():
+    """Answer 3 is Custom: its percentage comes from ADV.savingCustom, clamped 1-90,
+    and an empty box means the recommended 25%."""
+    from vtc.webapp import build_config
+    base = {"codec": 1, "quality": 2, "encoder": 0, "dest": 1}
+    cfg = lambda saving, adv: build_config(Path("/lib"), {**base, "saving": saving, "adv": adv})
+    assert abs(cfg(1, {}).min_saving_ratio - 0.75) < 1e-9
+    assert abs(cfg(3, {"savingCustom": 30}).min_saving_ratio - 0.70) < 1e-9
+    assert abs(cfg(3, {"savingCustom": 150}).min_saving_ratio - 0.10) < 1e-9
+    assert abs(cfg(3, {"savingCustom": ""}).min_saving_ratio - 0.75) < 1e-9
+    assert abs(cfg(3, {"savingCustom": "junk"}).min_saving_ratio - 0.75) < 1e-9

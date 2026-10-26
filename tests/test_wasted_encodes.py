@@ -117,3 +117,93 @@ def test_forget_and_clear_drop_the_trials_too(monkeypatch):
     assert Ledger(cfg).trial_says_skip(src, 4000)
     Ledger(cfg).clear()
     assert not Ledger(cfg).trial_says_skip(src, 4000), "Clear history must clear trials"
+
+
+# ── 3. the finished file gets the same 10% margin as the decision ─────────────
+def _run_at(monkeypatch, cfg, src, ratio):
+    info = MediaInfo(path=src, ok=True, vcodec="h264", width=1920, height=1080,
+                     fps=24.0, bit_rate=8_000_000, duration=60.0)
+    monkeypatch.setattr(pipeline, "decide", lambda *a, **k: (Mode.SHRINK, None, 4000))
+    monkeypatch.setattr(encode, "resolve_container", lambda *a, **k: pipeline.Container.MP4)
+    monkeypatch.setattr(pipeline, "probe", lambda *a, **k: info)   # validity check passes
+
+    def fake(config, info, mode, src_file, tmp, *a, **k):
+        size = int(src_file.stat().st_size * ratio)
+        Path(tmp).write_bytes(b"x" * size)
+        return EncodeResult(ok=True, out_path=tmp, out_bytes=size)
+    monkeypatch.setattr(encode, "run_encode", fake)
+    return process_file(cfg, Ledger(cfg), None, src, probed={src: info})
+
+
+def test_keep_ratio_is_the_bar_less_the_convergence_margin():
+    cfg = RunConfig(src=Path("/lib"), min_saving_ratio=0.75)
+    assert abs(cfg.keep_ratio - 0.775) < 1e-9              # 25% bar -> 22.5% kept
+    assert abs(replace(cfg, min_saving_ratio=0.85).keep_ratio - 0.865) < 1e-9   # 15% -> 13.5%
+    assert abs(replace(cfg, tier_over_tolerance=1.0).keep_ratio - 0.75) < 1e-9  # no margin
+
+
+def test_a_saving_just_under_the_bar_is_kept(monkeypatch):
+    """25 Oct: thirteen Superstore episodes came out 23.8-24.8% smaller and were thrown
+    away at the 25% bar. Within the margin they are kept."""
+    d = Path(tempfile.mkdtemp())
+    src = d / "Superstore S01E01.mkv"
+    src.write_bytes(b"s" * 10_000)
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+    r = _run_at(monkeypatch, cfg, src, 0.76)
+    assert r.outcome is Outcome.SHRINK, r
+
+
+def test_a_saving_past_the_margin_is_still_thrown_away(monkeypatch):
+    d = Path(tempfile.mkdtemp())
+    src = d / "film.mkv"
+    src.write_bytes(b"s" * 10_000)
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+    r = _run_at(monkeypatch, cfg, src, 0.78)
+    assert r.outcome is Outcome.SKIP_MIN_SAVING
+    assert src.read_bytes() == b"s" * 10_000
+
+
+def test_a_trial_inside_the_new_margin_is_tried_again():
+    """A file thrown away at 24% before the margin existed must not be skipped by its
+    trial record now that 24% is kept."""
+    d = Path(tempfile.mkdtemp())
+    src = d / "ep.mkv"
+    src.write_bytes(b"s" * 10_000)
+    led = Ledger(RunConfig(src=d, min_saving_ratio=0.75))
+    led.trial_add(src, 4000, 7_600, 10_000)                 # 24% saved
+    assert led.trial_says_skip(src, 4000) is None
+    led.trial_add(src, 4000, 8_000, 10_000)                 # 20% saved: still settled
+    assert led.trial_says_skip(src, 4000) is not None
+
+
+def test_a_settled_file_reopens_when_its_trial_would_now_be_kept(monkeypatch):
+    """The 14 discarded on 25-26 Oct are in the ledger as done. Under the margin their
+    results (23.8-24.8%) are kept, so the next run must look at them again, not skip
+    them as already processed."""
+    d = Path(tempfile.mkdtemp())
+    src = d / "Superstore S01E02.mkv"
+    src.write_bytes(b"s" * 10_000)
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+    led = Ledger(cfg)
+    led.add(led.key(src))
+    led.trial_add(src, 4000, 7_580, 10_000)               # 24.2% saved, discarded at 25%
+    r = _run_at(monkeypatch, cfg, src, 0.758)
+    assert r.outcome is Outcome.SHRINK, r
+
+
+def test_a_settled_file_stays_settled_when_its_trial_still_fails(monkeypatch):
+    d = Path(tempfile.mkdtemp())
+    src = d / "film.mkv"
+    src.write_bytes(b"s" * 10_000)
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+    led = Ledger(cfg)
+    led.add(led.key(src))
+    led.trial_add(src, 4000, 8_500, 10_000)               # 15% saved: still not kept
+    r = _run_at(monkeypatch, cfg, src, 0.85)
+    assert r.outcome is Outcome.RESUME
+
+
+def test_a_non_default_saving_bar_re_evaluates_the_library():
+    base = RunConfig(src=Path("/lib"))
+    assert "sav" not in base.settings_signature()           # 25%: old ledgers still match
+    assert "sav15" in replace(base, min_saving_ratio=0.85).settings_signature()

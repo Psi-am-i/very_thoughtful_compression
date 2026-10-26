@@ -257,3 +257,15 @@ def test_the_interface_can_report_its_own_failures():
     for handler in ("addEventListener('error'", "addEventListener('unhandledrejection'",
                     "console.error =", "api.log_ui("):
         assert handler in js, f"the bridge does not install {handler}"
+
+
+@pytest.mark.skipif(not _have_jsdom(), reason="node + jsdom not installed (see tests/ui/README)")
+def test_custom_saving_bar():
+    """The SAVING step's Custom option: a percentage box writing ADV.savingCustom,
+    clamped 1-90, a hint giving the kept-at figure, and a recap that names it."""
+    r = subprocess.run(["node", "saving.js"], cwd=_UI, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=120)
+    assert r.stdout.strip(), f"harness produced nothing:\n{r.stderr[:2000]}"
+    failed = [x for x in json.loads(r.stdout) if not x["ok"]]
+    assert not failed, "custom saving broken:\n" + "\n".join(
+        f"  {x['n']}: got {x.get('g')!r}, want {x['e']!r}" for x in failed)

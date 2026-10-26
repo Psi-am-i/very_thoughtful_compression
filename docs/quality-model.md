@@ -851,8 +851,15 @@ at a fixed CRF on real clips:
 that animation does not have: `deblock 1:1:1` and psy-rd cut to 0.40. A big rate drop
 is the signature of it being applied to the wrong content.
 
-`MIN_SAVING_RATIO` is a separate, post-encode guard: a shrink is only kept if the
-output is actually ≥ N% smaller than the source.
+The minimum saving (`min_saving_ratio`) is applied twice. Before encoding, a file
+whose predicted saving is under the bar is skipped. After encoding, the finished file
+is kept if it saves at least the bar less the convergence margin
+(`RunConfig.keep_ratio`; with the default 10% tolerance, a 25% bar keeps a file that
+came out 22.5% smaller). The prediction is accurate to well under 1% at full target
+but not exact, and without the margin a file predicted at 26% that landed at 24.5% was
+encoded in full and discarded: 14 of 160 hardware encodes on Beast, 25-26 Oct 2026,
+all 23.8-24.8% smaller. The bar can be any whole percentage from 1 to 90 (the
+walkthrough's Custom option, or `--min-saving`).
 
 ## Resume ledger
 

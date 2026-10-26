@@ -1958,6 +1958,7 @@ body{
              destination extras: RESIZE's Custom reveals a px box here; IGNORE's
              Custom reveals the full filter fields (mirrored from Advanced). -->
         <div class="dest-extra" id="resize-extra" hidden=""></div>
+        <div class="dest-extra" id="saving-extra" hidden=""></div>
         <div class="ignore-readout" id="ignore-extra" hidden=""></div>
         <div class="meters" id="meters"><div class="meter"><div class="ml"><span>Space</span><b data-m="Space">9.5</b></div>
      <div class="track"><div class="fill hot" data-f="Space" style="width: 95%;"></div></div></div><div class="meter"><div class="ml"><span>Compat</span><b data-m="Compat">4</b></div>
@@ -3720,7 +3721,7 @@ const M = [
     ]},
   { id:'saving', short:'SAVING',
     title:'How much smaller must a file get to be worth it?',
-    sub:'Your call — the tool has no view on it. We predict the file size of each file according to your quality and codec choice BEFORE encoding starts. A file that won\'t clear your savings expectation is skipped rather than discovered an hour later. We also check the final file to ensure original files are only replaced if it\'s worth it. If we are just doing a lossless conversion, those files will always be the same size.',
+    sub:'Your call — the tool has no view on it. We predict the file size of each file according to your quality and codec choice BEFORE encoding starts. A file that won\'t clear your savings expectation is skipped rather than discovered an hour later. We also check the final file to ensure original files are only replaced if it\'s worth it, allowing the same 10% margin the prediction is given: at a 25% bar, a file that comes out 22.5% smaller is kept. If we are just doing a lossless conversion, those files will always be the same size.',
     opts:[
       {k:'15%', recap:'Must be 15% smaller — or else keep the original', tag:'Trim the obvious fat', fits:1, name:'15% minimum',
        t:'The sensible pick if you chose H.264, where a re-encode is intended to shave headroom off a file rather than changing how it compresses — 15% is a real win applied across a library. Expect a lot of files to qualify.', m:[4,10,9,9], hot:0},
@@ -3728,6 +3729,8 @@ const M = [
        t:'The sensible pick if you chose H.265 or AV1: a healthy re-encode there saves 35–50%, so anything predicting under 25% was already pretty efficient — and re-encoding it spends a generation of quality for almost nothing.', m:[7,9,9,6], hot:0},
       {k:'40%', recap:'Must be 40% smaller — or else keep the original', tag:'Only the truly bloated', name:'40% minimum',
        t:'Strict. Touches only the worst offenders — the 20 GB rips with generous headroom. Most of the library goes untouched, which may be exactly what you want.', m:[9,9,9,8], hot:0},
+      {k:'Custom', preset:'custom', recap:'Must be smaller by a percentage you set — or else keep the original', tag:'Set your own bar', name:'Custom minimum',
+       t:'Any bar from 1% to 90%. The same rules apply as for the presets: a file predicted to fall short is skipped before encoding, and the finished file is checked against the bar less the 10% margin.', m:[7,9,9,7], hot:0},
     ]},
   // NB: the non-MP4 / "compatibility" decision used to live here mid-flow. It now
   // lives in Advanced settings (ADV.format) and is asked up front after a scan only
@@ -3946,7 +3949,8 @@ const GLYPH = {
       <line x1="17" y1="17" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="${i===2?'gl-hot-s':'gl-cut'}" stroke-width="2.6"/>
       <circle cx="17" cy="17" r="2.6" class="${i===2?'gl-hot':'gl-fill'}"/>`);
   }),
-  saving:[4,6.6,10].map(h=>()=>S(`<rect x="5" y="5" width="24" height="24" class="gl-cut"/><rect x="5" y="5" width="24" height="${h}" class="gl-hot"/>`)),
+  saving:[...[4,6.6,10].map(h=>()=>S(`<rect x="5" y="5" width="24" height="24" class="gl-cut"/><rect x="5" y="5" width="24" height="${h}" class="gl-hot"/>`)),
+    ()=>S(`<rect x="5" y="5" width="24" height="24" class="gl-cut"/><line x1="5" y1="12" x2="29" y2="12" class="gl-hot-s"/><path d="M17 16 v8 M14 21 l3 3 3-3" class="gl-hot-s"/>`)],
   // RESIZE — an outer source frame with an inner "target" frame nested inside it;
   // the smaller the inner frame, the harder the downscale. Leave-alone shows one
   // frame (nothing nested); Custom adds a corner crop handle. Same milled line idiom
@@ -4054,7 +4058,8 @@ const TEX = {
                {mode:'stair', depth:0,  split:0,  mix:[.34,.33,.33]}][i]),
   saving:i=>([{mode:'free', depth:2.5,split:.8, mix:[.55,.30,.15]},
               {mode:'inset',depth:0,  split:0,  mix:[.40,.35,.25]},
-              {mode:'free', depth:0.7,split:.3, mix:[.30,.30,.40]}][i]),
+              {mode:'free', depth:0.7,split:.3, mix:[.30,.30,.40]},
+              {mode:'corner',depth:0, split:0,  mix:[.40,.30,.30]}][i]),
   // RESIZE — six rungs, the field tightening (finer subdivision, more of the dark
   // tone) as the cap drops, so a harder downscale reads as a denser block.
   resize:i=>([{mode:'rows',  depth:0,  split:0,  mix:[.34,.33,.33]},
@@ -4332,6 +4337,7 @@ function render(){
   else if(armed!==null) show(armed); else clearWell();
   renderDestExtra();
   renderResizeExtra();
+  renderSavingExtra();
   renderIgnoreExtra();
   renderPreviewCodecNote();
   drawRegions(); drawEstimate();
@@ -4440,6 +4446,40 @@ function renderResizeExtra(){
     ADV.resizeCustom = (inp.value.trim()==='' || !isFinite(n) || n<=0) ? '' : Math.min(8192, Math.max(120,n));
     if(window.advPush) advPush();
     syncResizeHeight();     // a typed number IS the cap when Custom is the choice
+  };
+}
+// ── SAVING inline extra ─────────────────────────────────────────────────────
+// Custom ("preset:'custom'") reveals one box for the percentage. It lives in
+// ADV.savingCustom, which the engine reads for answer index 3 (_min_saving in
+// webapp.py); an empty box means the recommended 25%.
+function renderSavingExtra(){
+  const el=$('#saving-extra'); if(!el) return;
+  const q=M[step];
+  const choice = (armed!==null ? armed : (q ? answers[q.id] : undefined));
+  if(!q || q.id!=='saving' || choice===undefined || q.opts[choice].preset!=='custom'){
+    el.hidden=true; el.innerHTML=''; return;
+  }
+  const v = ADV.savingCustom || '';
+  const kept = n => (Math.round(n*0.9*10)/10).toString();
+  el.hidden=false;
+  el.innerHTML =
+    `<div class="de-row"><span class="de-lab">At least</span>`
+    + `<input type="number" class="de-num" id="sv-custom" min="1" max="90" step="1" value="${v}" placeholder="25"><span class="de-unit mono">% smaller</span></div>`
+    + `<div class="de-hint" id="sv-hint"></div>`;
+  const hint=()=>{
+    const n=parseInt(ADV.savingCustom,10);
+    const pct=(isFinite(n)&&n>0)?n:25;
+    $('#sv-hint').textContent = `A file predicted to save less than ${pct}% is skipped before encoding. `
+      + `A finished file is kept if it saves at least ${kept(pct)}%, the bar less the 10% margin.`
+      + ((isFinite(n)&&n>0)?'':' Empty means 25%.');
+  };
+  hint();
+  const inp=$('#sv-custom');
+  if(inp) inp.oninput=()=>{
+    const n=parseInt(inp.value,10);
+    ADV.savingCustom = (inp.value.trim()==='' || !isFinite(n) || n<=0) ? '' : Math.min(90, Math.max(1,n));
+    if(window.advPush) advPush();
+    hint();
   };
 }
 // ── IGNORE inline extra ─────────────────────────────────────────────────────
@@ -4781,6 +4821,7 @@ const ADV_DEFAULTS = { format:'convert', subKinds:['normal','forced','hoh'], sub
   // question's Custom option is chosen. The rung options (2160/1440/1080/720)
   // carry their own value, so this only holds the free-form one.
   resizeCustom:'',
+  savingCustom:'',
   // Bloated modern files. OFF by default: re-encoding an H.265/VP9/AV1 source
   // costs a second lossy generation and hours per file, so it is only ever worth
   // it for a file a bad encoder wrote at a silly bitrate. modernCodecs is the
@@ -6842,8 +6883,12 @@ function openConfirm(){
   const pencil='<svg viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5l-4-4L4 16z"/><path d="M13 5.5l4 4"/></svg>';
   $('#recap').innerHTML=M.map((q,i)=>{
     const o=q.opts[answers[q.id]];
+    // A custom saving bar names its number, the way the presets do.
+    const sv = (q.id==='saving' && o.preset==='custom')
+      ? `Must be ${parseInt(ADV.savingCustom,10)>0 ? parseInt(ADV.savingCustom,10) : 25}% smaller — or else keep the original`
+      : '';
     return `<button class="recap-row" data-step="${i}"><span class="rk">${q.short}</span>`
-         + `<span class="rv">${o.recap||o.k}</span>`
+         + `<span class="rv">${sv||o.recap||o.k}</span>`
          + `<span class="redit">${pencil}change</span></button>`;
   }).join('');
   // Offer the per-file picker only where it means something: a HARDWARE run

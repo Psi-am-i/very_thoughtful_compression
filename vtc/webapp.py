@@ -313,6 +313,28 @@ _QUEUE_CHUNK = 2000
 _QUEUE_MAX = 50_000                     # backstop for an absurd library
 _PX_1080P = 1920 * 1080                 # the frame the encoder speeds are quoted at
 _SAVING = [0.15, 0.25, 0.40]
+# Index 3 is "Custom", whose percentage lives in ADV.savingCustom. Keep in step with
+# the `saving` question's `opts` order in vtc_app_v3.html.
+_SAVING_CUSTOM = 3
+_SAVING_MIN, _SAVING_MAX = 1, 90          # percent, the custom box's own bounds
+
+
+def _min_saving(a: dict, adv: dict) -> float:
+    """The minimum saving for this run, as a fraction (0.25 = 25%).
+
+    Custom with no usable number falls back to 25%, the bar the walkthrough
+    recommends for H.265 and AV1, rather than to "keep everything".
+    """
+    idx = int(a.get("saving", 1))
+    if idx != _SAVING_CUSTOM:
+        return _SAVING[idx]
+    try:
+        n = float(adv.get("savingCustom") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0:
+        return 0.25
+    return min(_SAVING_MAX, max(_SAVING_MIN, n)) / 100.0
 _ENCODER = [Encoder.HARDWARE, Encoder.SOFTWARE]
 # non-MP4 policy: ADV.format -> the four container flags. Convert = to MP4 (remux +
 # transcode legacy); Remux = lossless to MP4 only; Shrink-keep = apply the quality
@@ -379,7 +401,7 @@ def build_config(src: Path, a: dict) -> RunConfig:
         source_action = SourceAction.ARCHIVE if dest == 0 else SourceAction.DELETE
     cfg = RunConfig(
         src=src, out_codec=codec, tier=_TIERS[a["quality"]],
-        min_saving_ratio=1.0 - _SAVING[a["saving"]],
+        min_saving_ratio=1.0 - _min_saving(a, adv),
         remux_to_mp4=remux, compat_transcode=transcode,
         keep_source_container=keep_container, leave_non_mp4=leave,
         encoder=_ENCODER[a["encoder"]],

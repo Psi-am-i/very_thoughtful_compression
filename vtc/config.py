@@ -198,6 +198,20 @@ class RunConfig:
 
     video_exts: tuple[str, ...] = VIDEO_EXTS
 
+    @property
+    def keep_ratio(self) -> float:
+        """Largest output/source ratio at which a finished shrink is KEPT.
+
+        The decision to encode uses the saving bar itself (`min_saving_ratio`). The
+        finished file gets the same margin the convergence gate gives a tier
+        (`tier_over_tolerance`, 10% by default) taken off the bar: at a 25% bar a
+        file that comes out 22.5% smaller is kept. The prediction is close but not
+        exact, and without the margin a file predicted at 26% that landed at 24.5%
+        was encoded in full and thrown away (14 of 160 hardware encodes, 25 Oct).
+        """
+        margin = min(1.0, max(0.0, self.tier_over_tolerance - 1.0))
+        return 1.0 - (1.0 - self.min_saving_ratio) * (1.0 - margin)
+
     def bpp_for(self, tier: Tier | None = None) -> float:
         """The quality density actually in force for `tier` (default: the run's).
 
@@ -339,6 +353,12 @@ class RunConfig:
         # written before frame size existed.
         if self.max_short_edge > 0:
             parts.append(f"maxh{self.max_short_edge}")
+        # The saving bar decides which files are worth encoding at all, so a file
+        # recorded as "not worth it" at 25% is a candidate again at 15%. Appended
+        # only off the default, so a 25% run still matches ledgers written before
+        # the bar could be set to any value.
+        if abs(self.min_saving_ratio - 0.75) > 1e-9:
+            parts.append(f"sav{round((1.0 - self.min_saving_ratio) * 100)}")
         # Turning modern re-encoding on (or loosening its bar) makes candidates of
         # files every previous run recorded as "modern, left alone". They have to be
         # re-evaluated or the option would appear to do nothing on a library that

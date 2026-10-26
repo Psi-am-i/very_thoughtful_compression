@@ -710,7 +710,8 @@ def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
                  notify: netmove.NotifyCB | None = None,
                  probed: dict[Path, MediaInfo] | None = None) -> FileResult | None:
     lkey = ledger.key(src_file) if ledger.enabled else ""
-    if ledger.enabled and ledger.has(lkey):
+    # A file thrown away under a bar that has since moved is not settled: try it again.
+    if ledger.enabled and ledger.has(lkey) and not ledger.trial_would_keep(src_file):
         return FileResult(src_file, Outcome.RESUME)
 
     # Reuse the measurement the estimate already took for this file, if we have it —
@@ -790,13 +791,14 @@ def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
         return FileResult(src_file, Outcome.ERROR,
                           notes=[Note("ERROR", f"encode failed: {res.error}")])
 
-    # Size-safety gate. A shrink must clear the savings bar. A transcode (legacy
+    # Size-safety gate. A shrink must clear the savings bar, less the same margin the
+    # convergence gate allows (config.keep_ratio). A transcode (legacy
     # rescue) must at least not INFLATE — we never replace an original with a bigger
     # file, even for compatibility, so a library can't silently grow. A 0.5% buffer
     # allows for the small container/codec overhead a modern encoder adds at a
     # matched bitrate, so a genuine same-size rescue isn't rejected. Both keep the
     # original untouched and drop the temp.
-    too_big = (mode is Mode.SHRINK and res.out_bytes >= src_bytes * config.min_saving_ratio) \
+    too_big = (mode is Mode.SHRINK and res.out_bytes > src_bytes * config.keep_ratio) \
         or (mode is Mode.TRANSCODE and res.out_bytes > src_bytes * _TRANSCODE_GROW_TOLERANCE)
     if too_big:
         tmp.unlink(missing_ok=True)

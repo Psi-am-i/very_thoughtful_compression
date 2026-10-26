@@ -85,7 +85,8 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--tier", choices=["ok", "good", "excellent", "stellar", "insane"], default="excellent",
                    help="quality tier (default: excellent)")
     q.add_argument("--min-saving", type=float, default=0.25, metavar="FRACTION",
-                   help="minimum size saving to keep a shrink, e.g. 0.25 = 25%% (default: 0.25)")
+                   help="minimum size saving for a shrink, e.g. 0.25 = 25%% (default: 0.25). A finished "
+                        "file within the 10%% margin of it is kept: 25%% keeps 22.5%%")
     q.add_argument("--bpp", type=float, default=None, metavar="BPP",
                    help="override the chosen tier's quality density (bits per pixel per frame), "
                         "e.g. 0.12; default is the tier's own anchored value")
