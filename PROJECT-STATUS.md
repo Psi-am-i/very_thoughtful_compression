@@ -1,8 +1,8 @@
 # Very Thoughtful Compression — status
 
-**Last updated:** 2026-10-26 (Scout)
+**Last updated:** 2026-10-27 (Scout)
 **Branch:** `ui-refinements`. Not pushed to GitHub; synced with `hub`.
-**Installed app:** `/Applications/Very Thoughtful Compression.app`, v1.5.0, built 2026-10-25 19:00 from `78f4646` (disk-full handling, progress-window fixes, copy-back progress).
+**Installed app:** `/Applications/Very Thoughtful Compression.app`, v1.5.0, built 2026-10-27 from `2d3be21` (adds the 10% result margin and the custom saving bar).
 
 This file is the single to-do list. The detailed test steps stay in `docs/TEST-PLAN.md`, accepted-but-unbuilt ideas in `docs/FUTURE-VERSIONS.md`, and the tip-jar plan in `docs/PAYMENTS-TODO.md`. Items here point to those rather than repeat them.
 
@@ -16,15 +16,7 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 3. **Confirm screen: show destination free space** against the largest output, so a full disk is visible before Start (the run-time banner is the fallback).
 4. **Hardware preview warm-up: your call again.** You said yes on the 13 Oct finding (5 s hardware preview VMAF 64 vs 89 for the same cut from a 30 s encode). Re-measured 2026-10-25 with the shipping arguments, the lead-in made no difference: cut at 6 s, 63.2 alone vs 63.2 with 6 s of lead-in; cut at 18 s, 89.9 vs 90.3; cut at 20 s, 90.4 vs 90.8. A full 30 s encode also scores about 60 over its first 12 s. The 13 Oct files reproduce their own numbers, but their "long" clip does not match a long encode made today (VMAF 65 between them). One test separates warm-up from hard content: encode the clip twice back to back as one file and score the second pass's first 12 s. About 2 min, VideoToolbox, run when the app is idle. Not built until that answers.
 
-5. **Wasted hardware encodes: decision needed.** Measured 2026-10-26 on Beast (TV + Movies), every hardware H.265 shrink since the 14 Oct gate: 146 kept, 14 encoded and thrown away (`.vtc_trials.log`: 13 Superstore, 1 Fantasmas). All 14 saved 23.8–24.8% against the 25% bar. The size prediction itself is right (actual / predicted at full target: 0.997–1.001); the miss is `HW_LANDING = 0.97`, which prices hardware 3% under its target. On these 14 it landed at 0.997–1.001. Across the 146 kept, landing ran 0.924–1.002 (median 1.000; 20% below 0.97), so the "lowest measured" basis in the `model.py` comment is out of date. Options, counted on the same 160 files:
-
-   | `HW_LANDING` | wasted encodes avoided (of 14) | kept encodes that would have been skipped | their saving |
-   |---|---|---|---|
-   | 0.97 (now) | 0 | 0 | 0 |
-   | 0.99 | 9 | 1 | 0.5 GB |
-   | 1.00 | 14 | 3 | 2.1 GB |
-
-   Separate question: the 14 thrown away would each have saved about 24% (≈420 MB per Superstore episode, ≈6 GB in total), so they were discarded by the 25% bar, not by a bad prediction.
+5. **Check the 14 previously wasted encodes on the next Beast run.** Under the 10% result margin (`2d3be21`) their 23.8–24.8% savings are kept, and `Ledger.trial_would_keep` reopens them although the ledger says done. Expect 13 Superstore + Fantasmas S01E05 to be re-encoded and kept. `HW_LANDING` stays 0.97; its `model.py` comment still cites the 5-clip 11 Oct basis, while 146 real encodes landed 0.924–1.002 (median 1.000).
 
 ## Test plan (`docs/TEST-PLAN.md`)
 
@@ -46,6 +38,7 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 
 | Date | What | Commit |
 |---|---|---|
+| 2026-10-27 | Finished shrink kept within the 10% margin of the saving bar (25% keeps 22.5%); files discarded under the old rule reopen; Custom saving bar 1–90%; non-default bar in the ledger signature | `2d3be21` |
 | 2026-10-25 | Copy onto the destination shows on the file's row ("copying to Beast 8TB · 40%") | `1ee5c69` |
 | 2026-10-25 | Progress window: remuxes counted as work (a remux-only folder showed "0 / … files"); a finished uncounted file leaves the strip (two workers looked like four); a stats-only frame no longer resets a row to 0% | `94b201b` |
 | 2026-10-25 | A full disk pauses the run with a banner (volume, free, needed) and resumes when space is freed; ENOSPC at placement keeps the encode and retries. Confirmed in the real app by Simon 2026-10-26: log shows Beast 8TB full 19:03 → room 03:43, and full 10:42 → room 10:43 | `2c836ea` |
