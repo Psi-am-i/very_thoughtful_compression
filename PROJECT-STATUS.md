@@ -21,7 +21,18 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 7. **Grain (x264/x265 `tune grain`): not built.** Gated on TEST-PLAN C6: it changes psy-rd, SAO, AQ and cu-tree and needs a re-fitted CRF band before the tiers mean the same thing. Software only; VideoToolbox has no equivalent. Per-file selection idea (toggle while flicking through previews) recorded here until C6 answers.
 8. **Preview sample (Simon, 27 Oct): pick from the selected folder, not exhaustively.** An Excellent/Insane-worthy file is usually above 7–14 GB. Plan: during the probe pass, as soon as a file ≥ 7 GB that `decide()` would re-encode (SHRINK/TRANSCODE, not modern) has been measured, move the previews to it once; at the end of the pass, fall back to the largest re-encodable file, then the largest overall. Code: `Api._preview_largest` in `vtc/webapp.py` (currently waits for the full pass and takes the largest file of any codec).
 9. **CLI interactive menus must match the app (Simon, 27 Oct):** codec menu gains AV1; saving menu becomes 15 / 25 / 40 / Custom (1–90%). `vtc/cli.py` ~lines 193 and 227.
-10. **Replace the unbacked "saves 35–50%" (25% saving option text, `vtc_app_v3.html` ~3815, and copy-deck) with a MEASURED software-H.265 saving (Simon, 27 Oct),** plus a note that hardware H.265 is likely similar to H.264's saving unless the quality is reduced. Library scan of VTC_MODE=shrink outputs on Beast + RAID (27 Oct): 147 h264_videotoolbox, 146 hevc_videotoolbox, 6 libx264, 23 with no encoder tag (12 tagged h265 — probably libx265, check), so there is little software-H.265 data in the library: measure on the 8-clip 1080p set (`tools/calibration/`) or the 12 untagged h265 files joined to the ledger for source size. Scan output saved at `.vtc-shrinks-scan-20261027.tsv` (repo root, untracked).
+10. **Replace the unbacked "saves 35–50%" (25% saving option text, `vtc_app_v3.html` ~3819, and copy-deck) with the measured software-H.265 saving (Simon, 27 Oct).** The measurement exists: `/Volumes/Scout-3MacBackup/VTC-TESTING/VTC-tests-1080/results.csv` and `VTC-tests-4k/results.csv` (6 Sept, after the per-tier CRF bands `905d1d4`; libx265 arguments unchanged since). Video-stream saving vs source, libx265, 60 s clips of H.264 sources:
+
+    | source | frame | source video | OK | GOOD | EXCELLENT | STELLAR | INSANE |
+    |---|---|---|---|---|---|---|---|
+    | Downfall | 1920×1080 | 11.1 Mbps | 87% | 67% | 54% | 44% | 33% |
+    | Empire of the Sun | 1920×1080 | 7.7 Mbps | 84% | 62% | 43% | 30% | 10% |
+    | Project Hail Mary | 1920×1080 | 8.3 Mbps | 89% | 77% | 61% | 50% | 26% |
+    | Soft Skin | 3840×2160 | 79.5 Mbps | 85% | 81% | 75% | 71% | 68% |
+    | Time Lapse | 3840×2160 | 60.3 Mbps | 80% | 73% | 65% | 59% | 57% |
+
+    At 1080p the saving depends on the tier: 43–61% at EXCELLENT, 30–50% at STELLAR, 10–33% at INSANE. `VTC-tests/results.csv` (pre-band, tiers inert) also shows a lean source saving far less: Alien, 1.9 Mbps, 24%. The hardware H.265 rows in these files predate the 0.80 factor (`45e6924`) and no longer describe the shipping encoder. Next: Simon picks the wording, e.g. per tier, or "30–60% at Excellent/Stellar on a typical 1080p Blu-ray rip".
+
 
 5. **Check the 14 previously wasted encodes on the next Beast run.** Under the 10% result margin (`2d3be21`) their 23.8–24.8% savings are kept, and `Ledger.trial_would_keep` reopens them although the ledger says done. Expect 13 Superstore + Fantasmas S01E05 to be re-encoded and kept. `HW_LANDING` stays 0.97; its `model.py` comment still cites the 5-clip 11 Oct basis, while 146 real encodes landed 0.924–1.002 (median 1.000).
 
