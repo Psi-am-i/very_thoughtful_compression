@@ -1,4 +1,4 @@
-<html lang="en" data-theme-pref="dark" data-theme="dark"><head>
+<html lang="en" data-theme-pref="dark" data-theme="dark" data-labels="bright"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Very Thoughtful Compression</title>
@@ -1604,6 +1604,17 @@ body{
 .pv-acts-main .tp-tool:last-child{grid-column:auto}
 .tp-tool.pv-primary{background:var(--accent);border-color:var(--accent);color:#fff;padding:9px 10px;font-size:11.5px}
 .tp-tool.pv-primary:hover{background:var(--accent);color:#fff;filter:brightness(1.08)}
+/* ── Label brightness (Settings → Appearance → Labels) ──────────────────────
+   "Bright" (the default since 27 Oct) turns the usual arrangement round: the small
+   uppercase LABEL that says what a thing is gets the full ink, and the value it
+   introduces steps down one. Muted labels over bright values were hard to scan
+   wherever the layout is tight. "Quiet" removes the attribute and restores the old
+   look, so the two can be compared on the same screen. */
+:root[data-labels="bright"] :is(.pv-f-l,.pv-side-h,.picks-h,.rig-l,.meter .ml,.de-lab,.ig-lab,.ba-l,.est-l,
+  .adv-rail-grp,.recap-h,.u-seg-l,.u-src-l,.mr-h,.w-flow-l,.w-act-h,.w-ed-field > label,.w-fa-recap dt,
+  .recap dt,.recap-row .rk,.recap-sum span,.r-s-l,.pg-clock-l,.ref-h,.big-file-l,.tooth .k){color:var(--ink);opacity:1}
+:root[data-labels="bright"] .tooth .n{opacity:.85}
+:root[data-labels="bright"] :is(.recap dd,.recap-row .rv,.meter .ml b,.pv-src,.w-fa-recap dd,.tooth .v,.pv-pos b){color:var(--ink-2)}
 .pv-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--rule);
   display:flex;align-items:baseline;justify-content:space-between}
 .pv-ver{font-size:10.5px;color:var(--ink-3);letter-spacing:.08em}
@@ -3118,6 +3129,12 @@ body{
           <!-- Two neutral dark sets to choose between. Only applies in dark; it is
                shown always but reads as secondary. Persists (localStorage vtc-dark). -->
           <div class="adv-row">
+            <div class="adv-lab"><b>Labels</b><span>Bright: the small uppercase label is the bright text and the value under it is quieter. Quiet: the opposite, as earlier versions were.</span></div>
+            <div class="adv-ctrl adv-seg" id="adv-labels">
+              <button data-v="bright" class="on">Bright</button><button data-v="quiet">Quiet</button>
+            </div>
+          </div>
+          <div class="adv-row">
             <div class="adv-lab"><b>Dark style</b><span>Which neutral dark palette to use when dark is active. Slate is the default — a cool blue-grey; Near-black is the deepest.</span></div>
             <div class="adv-ctrl adv-seg" id="adv-dark">
               <button data-v="slate" class="on">Slate</button><button data-v="black" class="">Near-black</button>
@@ -3376,6 +3393,19 @@ const THEME_KEY = 'vtc-theme';
 // SLATE is the default (the base :root[data-theme="dark"] block); near-BLACK is
 // the one attribute-scoped override. (Charcoal was dropped — a stored 'charcoal'
 // from an earlier build now falls back to slate.)
+// Label brightness, persisted like the dark style. Applied at once, before first paint.
+const LABELS_KEY = 'vtc-labels';
+function labelsPref(){ try{ return localStorage.getItem(LABELS_KEY)==='quiet' ? 'quiet' : 'bright'; }catch(e){ return 'bright'; } }
+function applyLabels(){
+  const v=labelsPref();
+  if(v==='bright') document.documentElement.setAttribute('data-labels','bright');
+  else document.documentElement.removeAttribute('data-labels');
+  const seg=document.getElementById('adv-labels');
+  if(seg) seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.v===v));
+}
+applyLabels();
+{ const seg=document.getElementById('adv-labels'); if(seg) seg.querySelectorAll('button').forEach(b=>
+    b.onclick=()=>{ try{ localStorage.setItem(LABELS_KEY, b.dataset.v); }catch(e){} applyLabels(); }); }
 const DARK_KEY = 'vtc-dark';
 const DARK_VARIANTS = ['slate','black'];
 function darkVariant(){
