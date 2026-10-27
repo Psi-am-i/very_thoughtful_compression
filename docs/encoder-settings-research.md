@@ -183,6 +183,7 @@ file (shipping arguments, `hevc_videotoolbox -b:v 7134k`, H.265 INSANE) scores V
 over the second pass's first 12 s, the same as the first pass and as the clip encoded
 alone (63.5), per second within 0.4. Seconds 18–30 of the solo encode score 91.7. The
 low opening is the content at that bitrate, not rate-control warm-up, and no warm-up
-is built. Script and files: scratchpad `warm/warm.py` (not kept); source
+is built. Script `tools/calibration/warmup.py`; encodes and per-frame VMAF in
+`VTC-compare/hw_vs_sw_20261011/seg/warmup_20261028/`; source
 `VTC-compare/hw_vs_sw_20261011/HistViolence.mkv`. Since commit `9871a13` the previews follow the run's codec and
 encoder until the user changes them.
