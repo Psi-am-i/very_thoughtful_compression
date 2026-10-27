@@ -1,0 +1,84 @@
+"""Which file the previews are cut from (Simon, 27 Oct): the first file of 7 GB or
+more that a run would re-encode, as soon as the probe pass measures it; otherwise,
+at the end of the pass, the largest re-encodable file, then the largest overall."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from vtc import webapp  # noqa: E402
+from vtc.ffprobe import MediaInfo  # noqa: E402
+
+GB = 1_000_000_000
+
+
+def _info(tmp: Path, name: str, size: int, codec: str, mbps: float) -> MediaInfo:
+    p = tmp / name
+    with open(p, "wb") as f:          # sparse: the size is real, the disk use is not
+        f.truncate(size)
+    return MediaInfo(path=p, ok=True, vcodec=codec, width=1920, height=1080, fps=24.0,
+                     bit_rate=int(mbps * 1e6), duration=7200.0, pix_fmt="yuv420p")
+
+
+def _probe_pass(monkeypatch, tmp: Path, infos: list[MediaInfo]) -> list[tuple[str, str]]:
+    moves = []
+    api = webapp.Api()
+    api._adv = {}                      # app defaults, not this Mac's saved settings
+    api._src = tmp
+    monkeypatch.setattr(webapp.pipeline, "iter_video_files", lambda cfg: iter(()))
+    monkeypatch.setattr(webapp.pipeline, "probe_many", lambda cfg, files, stale=None: iter(infos))
+
+    class _NoThread:
+        def __init__(self, target=None, args=(), daemon=None):
+            moves.append((api._auto_sample.name, ""))
+        def start(self):
+            pass
+    monkeypatch.setattr(webapp.threading, "Thread", _NoThread)
+    api._warm_probes(tmp)
+    return [m[0] for m in moves]
+
+
+def test_first_big_reencodable_file_wins_and_previews_move_once(monkeypatch, tmp_path):
+    infos = [_info(tmp_path, "small.mp4", 2 * GB, "h264", 20),
+             _info(tmp_path, "big-hevc.mkv", 20 * GB, "hevc", 20),   # modern: left alone
+             _info(tmp_path, "big-h264.mkv", 8 * GB, "h264", 30),
+             _info(tmp_path, "bigger-h264.mkv", 12 * GB, "h264", 30)]
+    assert _probe_pass(monkeypatch, tmp_path, infos) == ["big-h264.mkv"]
+
+
+def test_bloated_modern_files_count_when_that_option_is_on(monkeypatch, tmp_path):
+    infos = [_info(tmp_path, "big-hevc.mkv", 20 * GB, "hevc", 20),
+             _info(tmp_path, "big-h264.mkv", 8 * GB, "h264", 30)]
+    real = webapp.Api._scan_config
+    monkeypatch.setattr(webapp.Api, "_scan_config",
+                        lambda self, src: __import__("dataclasses").replace(
+                            real(self, src), reencode_modern=True))
+    assert _probe_pass(monkeypatch, tmp_path, infos) == ["big-hevc.mkv"]
+
+
+def test_without_a_big_one_the_largest_reencodable_file_is_used(monkeypatch, tmp_path):
+    infos = [_info(tmp_path, "a.mp4", 3 * GB, "h264", 20),
+             _info(tmp_path, "b.mkv", 6 * GB, "h264", 20),
+             _info(tmp_path, "huge-hevc.mkv", 9 * GB, "hevc", 4)]
+    assert _probe_pass(monkeypatch, tmp_path, infos) == ["b.mkv"]
+
+
+def test_with_nothing_reencodable_the_largest_file_is_used(monkeypatch, tmp_path):
+    infos = [_info(tmp_path, "a.mkv", 3 * GB, "hevc", 4),
+             _info(tmp_path, "b.mkv", 5 * GB, "hevc", 4)]
+    assert _probe_pass(monkeypatch, tmp_path, infos) == ["b.mkv"]
+
+
+def test_a_sample_the_user_picked_is_never_moved(monkeypatch, tmp_path):
+    infos = [_info(tmp_path, "big.mkv", 8 * GB, "h264", 30)]
+    api = webapp.Api()
+    api._adv = {}
+    api._src = tmp_path
+    api._sample = tmp_path / "mine.mp4"
+    monkeypatch.setattr(webapp.pipeline, "iter_video_files", lambda cfg: iter(()))
+    monkeypatch.setattr(webapp.pipeline, "probe_many", lambda cfg, files, stale=None: iter(infos))
+    monkeypatch.setattr(webapp.threading, "Thread", lambda **k: (_ for _ in ()).throw(AssertionError))
+    api._warm_probes(tmp_path)
+    assert api._auto_sample is None

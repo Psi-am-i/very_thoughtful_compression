@@ -304,6 +304,9 @@ _CODECS = [OutCodec.H264, OutCodec.H265, OutCodec.AV1, None]   # 3=VVC, still un
 # the mac webview plays H.265, but Windows WebView2 has no HEVC decoder, so preview
 # in H.264 there or the tier panels are black. The output codec is unaffected.
 _PREVIEW_CODEC = OutCodec.H265 if sys.platform == "darwin" else OutCodec.H264
+# A file worth showing at Excellent/Insane is usually above 7–14 GB (Simon, 27 Oct):
+# the probe pass moves the previews to the first re-encodable file this big.
+PREVIEW_EARLY_BYTES = 7_000_000_000
 _TIERS = [Tier.OK, Tier.GOOD, Tier.EXCELLENT, Tier.STELLAR, Tier.INSANE]
 # The progress list finds the CURRENT file inside the queue it was given, so a
 # truncated queue means everything past the cut-off loses its "processing" row and
@@ -1745,6 +1748,11 @@ class Api:
         done = 0
         stale = lambda: self._src != src or (gen and gen != self._probe_gen)
         cfg = self._scan_config(src)
+        # "Would a run re-encode this?" for the preview sample, asked at the most
+        # permissive tier: the previews show every tier, so a file only OK would
+        # shrink still has something to show.
+        sample_cfg = replace(cfg, tier=Tier.OK, out_codec=self._preview_codec)
+        early = False
         # Concurrent: ffprobe is latency-bound, and on a network volume a serial
         # walk of a big library takes tens of minutes — all of it spent waiting.
         for info in pipeline.probe_many(cfg, pipeline.iter_video_files(cfg), stale=stale):
@@ -1754,6 +1762,13 @@ class Api:
                     probes.append((info, info.path.stat().st_size))
                 except OSError:
                     pass
+                else:
+                    # A file worth showing at the top tiers is usually 7 GB or more
+                    # (Simon, 27 Oct). Move the previews to the first such file the
+                    # pass measures rather than waiting for the whole folder.
+                    if (not early and probes[-1][1] >= PREVIEW_EARLY_BYTES
+                            and self._reencodable(sample_cfg, info)):
+                        early = self._move_preview(src, info.path, "first re-encodable file ≥ 7 GB")
             if done % 25 == 0:
                 self._probes = list(probes)   # publish a measured-so-far sample
                 if self.window:
@@ -1763,25 +1778,45 @@ class Api:
             log.info("probed %d file(s) under %s", len(probes), src)
             if self.window:
                 self.window.evaluate_js("window.__vtcProbesReady && window.__vtcProbesReady()")
-            self._preview_largest(src, probes)
+            if not early:
+                self._preview_largest(src, probes, sample_cfg)
 
-    def _preview_largest(self, src: Path, probes: list) -> None:
-        """Move the previews onto the largest file once the folder is measured.
+    @staticmethod
+    def _reencodable(cfg: RunConfig, info) -> bool:
+        """Would a run shrink or transcode this file (not remux it, not leave it)?"""
+        try:
+            mode, _skip, _tgt = pipeline.decide(cfg, info)
+        except Exception:                                   # noqa: BLE001
+            return False
+        return mode in (Mode.SHRINK, Mode.TRANSCODE)
+
+    def _preview_largest(self, src: Path, probes: list, sample_cfg: RunConfig | None = None) -> None:
+        """Once the folder is measured, move the previews to the largest file a run
+        would re-encode, else the largest file of all.
 
         Only when nobody has picked a sample: a choice the user made stands. Previews
         start on the first file because they begin before the probe pass ends, so this
-        regenerates them once, if the largest is a different file.
+        regenerates them once, if the chosen file is a different one.
         """
-        if self._sample is not None or not probes or self._src != src:
+        if not probes:
             return
-        largest = max(probes, key=lambda p: p[1])[0].path
-        if largest == self._auto_sample:
-            return
-        self._auto_sample = largest
-        log.info("preview sample -> largest file %s", largest.name)
+        pool = [p for p in probes if sample_cfg is not None and self._reencodable(sample_cfg, p[0])]
+        why = "largest re-encodable file" if pool else "largest file"
+        self._move_preview(src, max(pool or probes, key=lambda p: p[1])[0].path, why)
+
+    def _move_preview(self, src: Path, path: Path, why: str) -> bool:
+        """Regenerate the previews on `path` unless the user picked a sample.
+        True when the previews are now on `path`."""
+        if self._sample is not None or self._src != src:
+            return False
+        if path == self._auto_sample:
+            return True
+        self._auto_sample = path
+        log.info("preview sample -> %s: %s", why, path.name)
         self._preview_gen += 1
         threading.Thread(target=self._preview_worker,
                          args=(src, self._preview_codec, self._preview_gen), daemon=True).start()
+        return True
 
     def _with_modern_shortlist(self, config: RunConfig) -> RunConfig:
         """Apply the run's modern-re-encode budget to `config`, if one is in force.
