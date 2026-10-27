@@ -789,7 +789,7 @@ _BRIDGE_JS = r"""
   window.__vtcEncodeProgress = (name, frac, stats)=> pgFile(name, frac, stats);  // current file
   window.__vtcStop = ()=> { try { api.stop_run(); } catch(e){} };        // Stop button
   window.__vtcAbort = ()=> { try { api.abort_run(); } catch(e){} };      // Stop NOW button
-  window.__vtcRegenPreviews = (codec, start)=> { try { api.regenerate_previews(codec||'h265', start); } catch(e){} };
+  window.__vtcRegenPreviews = (codec, start, encoder)=> { try { api.regenerate_previews(codec||'h265', start, encoder||null); } catch(e){} };
   window.__vtcRetryFailed = ()=> {
     // Retry MERGES into the existing report: the retried files are updated in place and
     // every other file (the hundreds already done) stays. Show the working screen at
@@ -1242,6 +1242,13 @@ class Api:
         self._preview_start = 0.0         # a running worker aborts if its gen is stale
         self._preview_seg = 5.0           # sample length (seconds)
         self._preview_codec = _PREVIEW_CODEC   # codec the panels are currently in
+        # "hw" or "sw": which encoder the panels use. Hardware where this machine has
+        # one, like the run's own default; the page flips it to follow the Encoder step.
+        self._preview_encoder = "hw"
+        # The file previews sample when none was picked: the LARGEST in the folder once
+        # the probe pass has measured them all (big files are the ones a run shrinks
+        # most, and a first-in-the-walk file is often a tiny extra).
+        self._auto_sample: Path | None = None
         self._sample: Path | None = None       # explicitly chosen preview sample
         self._last_config: RunConfig | None = None   # last run's config (for retry)
         self._last_failed: list[Path] = []           # files that ERRORed last run
@@ -1502,6 +1509,7 @@ class Api:
         self._probes, self._probed_for = [], None
         self._total_files, self._total_tb, self._ignored = 0, 0.0, 0
         self._preview_start = 0.0         # new folder -> sample from the middle again
+        self._sample = self._auto_sample = None   # a sample from the last folder is not this one's
         # Count files in the BACKGROUND. On a large library the walk takes seconds;
         # doing it inline froze the "Choose media folder" button with no feedback, so
         # people clicked again and reopened the dialog. Return the path immediately so
@@ -1555,9 +1563,11 @@ class Api:
             # you've already seen reuses the existing file instead of re-encoding.
             # Names are unique per content, so nothing stale is ever served.
             cfg = RunConfig(src=src, ffmpeg=FFMPEG, ffprobe=FFPROBE)
-            # The sample the user picked, if it is still there; otherwise just the
-            # first file in the folder, which is what this always used to be.
+            # The sample the user picked, if it is still there; else the largest file
+            # once the folder has been measured; else the first file, until it has.
             first = self._sample if (self._sample and self._sample.exists()) else None
+            if first is None and self._auto_sample is not None and self._auto_sample.exists():
+                first = self._auto_sample
             if first is None:
                 first = next(iter(pipeline.iter_video_files(cfg)), None)
             if first is None:
@@ -1636,6 +1646,9 @@ class Api:
                 return                              # a newer request superseded us
 
             sinfo = probe(sample, FFPROBE)
+            # Hardware only when asked for AND present: software is the fallback either way.
+            hw = (encode.select_hw_encoder(RunConfig(src=src, out_codec=codec, ffmpeg=FFMPEG))
+                  if self._preview_encoder != "sw" else None)
             self._emit("__vtcPreviewStart",
                        {"w": sinfo.width or info.width, "h": sinfo.height or info.height,
                         "n": len(_PREVIEW_PANELS), "codec": codec_label,
@@ -1646,8 +1659,9 @@ class Api:
                         "srcBpp": (round(info.effective_bps / (info.pixels * info.fps), 4)
                                    if info.pixels and info.fps else 0),
                         "dur": dur, "seg": seglen,
+                        "encoder": "hardware" if hw else "software",
+                        "auto": first != self._sample,
                         "name": first.name})
-            hw = encode.select_hw_encoder(RunConfig(src=src, out_codec=codec, ffmpeg=FFMPEG))
 
             for idx, (key, label, tier) in enumerate(_PREVIEW_PANELS):
                 if stale():                         # source changed OR a newer request came in
@@ -1663,7 +1677,9 @@ class Api:
                            if info.pixels and info.fps else 0.0)
                 else:
                     # Content-addressed: this exact tier, at this cut, codec and tuning.
-                    out = pdir / f"{key}__{clip_sig}__{codec.value}__{adv_sig}.mp4"
+                    # hw/sw is part of the name: a software panel must never be served a
+                    # cached hardware clip, or the comparison would show the wrong encoder.
+                    out = pdir / f"{key}__{clip_sig}__{codec.value}__{'hw' if hw else 'sw'}__{adv_sig}.mp4"
                     # The panels must show the tiers AS TUNED: a retuned bpp that
                     # only took effect at run time would make the comparison a lie.
                     cfg2 = RunConfig(src=src, out_codec=codec, tier=tier, ffmpeg=FFMPEG)
@@ -1747,6 +1763,25 @@ class Api:
             log.info("probed %d file(s) under %s", len(probes), src)
             if self.window:
                 self.window.evaluate_js("window.__vtcProbesReady && window.__vtcProbesReady()")
+            self._preview_largest(src, probes)
+
+    def _preview_largest(self, src: Path, probes: list) -> None:
+        """Move the previews onto the largest file once the folder is measured.
+
+        Only when nobody has picked a sample: a choice the user made stands. Previews
+        start on the first file because they begin before the probe pass ends, so this
+        regenerates them once, if the largest is a different file.
+        """
+        if self._sample is not None or not probes or self._src != src:
+            return
+        largest = max(probes, key=lambda p: p[1])[0].path
+        if largest == self._auto_sample:
+            return
+        self._auto_sample = largest
+        log.info("preview sample -> largest file %s", largest.name)
+        self._preview_gen += 1
+        threading.Thread(target=self._preview_worker,
+                         args=(src, self._preview_codec, self._preview_gen), daemon=True).start()
 
     def _with_modern_shortlist(self, config: RunConfig) -> RunConfig:
         """Apply the run's modern-re-encode budget to `config`, if one is in force.
@@ -2175,12 +2210,15 @@ class Api:
         log.info("hw_capabilities: %s", rep)
         return rep
 
-    def regenerate_previews(self, codec: str = "h265", start=None):
+    def regenerate_previews(self, codec: str = "h265", start=None, encoder=None):
         """Re-run the sample encodes for the current source, at the chosen codec and
-        (optionally) from a chosen start fraction 0..1 through the file. A fresh
-        generation supersedes any worker still running, so rapid clicks can't race."""
+        encoder ("hw"/"sw", unchanged when None) and (optionally) from a chosen start
+        fraction 0..1 through the file. A fresh generation supersedes any worker still
+        running, so rapid clicks can't race."""
         oc = OutCodec.H264 if str(codec).lower() == "h264" else OutCodec.H265
         self._preview_codec = oc
+        if encoder in ("hw", "sw"):
+            self._preview_encoder = encoder
         if start is not None:
             try:
                 self._preview_start = max(0.0, min(1.0, float(start)))

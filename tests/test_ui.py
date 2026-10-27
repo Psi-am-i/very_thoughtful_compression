@@ -269,3 +269,15 @@ def test_custom_saving_bar():
     failed = [x for x in json.loads(r.stdout) if not x["ok"]]
     assert not failed, "custom saving broken:\n" + "\n".join(
         f"  {x['n']}: got {x.get('g')!r}, want {x['e']!r}" for x in failed)
+
+
+@pytest.mark.skipif(not _have_jsdom(), reason="node + jsdom not installed (see tests/ui/README)")
+def test_previews_follow_the_run_and_flag_left_alone_tiers():
+    """Previews take the run's codec and encoder until the user changes them; a tier
+    the run would leave alone is marked, and a source below every tier is called out."""
+    r = subprocess.run(["node", "preview.js"], cwd=_UI, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=120)
+    assert r.stdout.strip(), f"harness produced nothing:\n{r.stderr[:2000]}"
+    failed = [x for x in json.loads(r.stdout) if not x["ok"]]
+    assert not failed, "preview wiring broken:\n" + "\n".join(
+        f"  {x['n']}: got {x.get('g')!r}, want {x['e']!r}" for x in failed)

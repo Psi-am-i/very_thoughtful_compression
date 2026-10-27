@@ -1561,7 +1561,7 @@ body{
 /* Every control that changes what the two panels show, stacked as label/control
    rows so the column reads down rather than across. It ends at the bottom-left
    corner of the window, which is where About lives. */
-.pv-side{display:flex;flex-direction:column;gap:9px;min-height:0;
+.pv-side{display:flex;flex-direction:column;gap:9px;min-height:0;overflow-y:auto;
   padding:12px 18px 12px 24px;border-right:1px solid var(--rule);background:var(--paper-2)}
 .pv-side[hidden]{display:none}
 .pv-side-h{font-family:'IBM Plex Mono',monospace;font-size:12.5px;letter-spacing:.22em;
@@ -1578,11 +1578,32 @@ body{
   text-overflow:ellipsis;white-space:nowrap}
 .pv-acts{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:3px}
 .pv-acts .tp-tool:last-child{grid-column:1 / -1}
-/* The pair's own action is one full-width button tucked under its pulldowns; the
-   pair-independent actions (All tiers, Refresh) sit apart as a two-up below. */
-.pv-acts-pair{grid-template-columns:1fr;margin-top:5px}
-.pv-acts-all{margin-top:9px;padding-top:9px;border-top:1px solid var(--rule)}
-.pv-acts-all .tp-tool:last-child{grid-column:auto}
+/* Two groups, visibly apart: what is sampled, then how it is encoded. Each has a
+   small heading and its own panel, so the column reads as two decisions. */
+.pv-grp{display:flex;flex-direction:column;gap:8px;padding:9px 10px 10px;
+  border:1px solid var(--rule);border-radius:var(--r);background:var(--paper)}
+/* Inside a group each control sits on one row, its label to the left: the column
+   has a fixed height, and stacked label-over-control rows pushed the main button
+   off the bottom. The file row keeps its readout underneath. */
+.pv-grp .pv-f{display:grid;grid-template-columns:62px 1fr;align-items:center;column-gap:8px;row-gap:3px}
+.pv-grp .pv-srcinfo{grid-column:1 / -1}
+/* The file row needs the width for the name; the group heading already says Sample. */
+.pv-grp .pv-f.pv-f-file{grid-template-columns:minmax(0,1fr)}
+.pv-grp .pv-f-file .pv-f-l{display:none}
+/* Two-way switches fill their row, so "Software" is never cut off. */
+.pv-grp .pv-codec{display:flex;width:100%}
+.pv-grp .pv-codec button{flex:1;padding:5px 4px;letter-spacing:.02em;min-width:0}
+.pv-grp .pv-f{grid-template-columns:58px minmax(0,1fr)}
+.tp-tool.pv-primary{letter-spacing:.06em}
+.pv-grp-h{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.2em;
+  text-transform:uppercase;color:var(--accent);font-weight:600}
+.pv-follow{font-size:10.5px;color:var(--ink-2);letter-spacing:.04em;line-height:1.4;margin:0}
+.pv-follow[hidden]{display:none}
+/* The main action is one full-width accent button; Refresh is secondary below it. */
+.pv-acts-main{grid-template-columns:1fr;margin-top:4px}
+.pv-acts-main .tp-tool:last-child{grid-column:auto}
+.tp-tool.pv-primary{background:var(--accent);border-color:var(--accent);color:#fff;padding:9px 10px;font-size:11.5px}
+.tp-tool.pv-primary:hover{background:var(--accent);color:#fff;filter:brightness(1.08)}
 .pv-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--rule);
   display:flex;align-items:baseline;justify-content:space-between}
 .pv-ver{font-size:10.5px;color:var(--ink-3);letter-spacing:.08em}
@@ -1628,6 +1649,12 @@ body{
 .cell-m b{color:var(--ink);font-weight:600}
 .cell-m .cd{color:var(--ink-2)}
 .cell-m .df{color:var(--accent)} .cell-m .df.sm{color:var(--ink-3)}
+/* A tier the run would leave alone on this file: its panel cannot differ from the
+   source, so say so on the panel instead of letting it look like a working tier. */
+.cell-m .alone-tag{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.08em;
+  text-transform:uppercase;padding:1px 6px;border-radius:3px;background:var(--warn);color:#1a1200}
+.cell.alone .frame{opacity:.55}
+#prev-note.warn{color:var(--ink);border-left:2px solid var(--warn-line);padding-left:10px}
 .cell-m .sep{font-style:normal;color:var(--ink-3);opacity:.6}
 /* preview codec toggle — lives in the control column, and travels into the
    enlarged view so a codec can be switched without leaving it */
@@ -1696,6 +1723,7 @@ body{
 #big-tools #pv-pos{width:120px}
 #big-sheet .tp-tool{background:#26221d;border-color:#3a352d;color:#c9c4ba}
 #big-sheet .tp-tool:hover{background:#332d26;color:#fff}
+#big-sheet .tp-tool.big-mode{border-color:var(--accent);color:#fff}
 #big-sheet .pv-codec{border-color:#3a352d}
 #big-sheet .pv-codec button{background:#26221d;color:#a09a8f}
 #big-sheet .pv-codec button.on{background:var(--accent);color:#fff}
@@ -2135,45 +2163,55 @@ body{
                ending at the bottom-left corner of the app -->
           <div class="pv-side" id="deck-tools">
             <div class="pv-side-h">Preview</div>
-            <label class="pv-f">
-              <span class="pv-f-l">Sample from</span>
-              <span class="pv-f-c"><b class="pv-src mono" id="pv-src" title="/Volumes/NAS/Movies">NAS/Movies</b>
-                <button class="tp-tool" id="pv-pick">Select</button></span>
-              <span class="pv-srcinfo mono" id="pv-srcinfo"></span>
-            </label>
-            <span id="pv-pos-home" hidden=""></span>
-            <label class="pv-f" id="pv-pos-field" title="Where in the first file the 5s sample is taken from">
-              <span class="pv-f-l">Position</span>
-              <span class="pv-f-c pv-pos mono">
-                <input type="range" id="pv-pos" min="0" max="100" value="50"><b id="pv-pos-v">middle</b>
-              </span>
-            </label>
-            <div class="pv-f">
-              <span class="pv-f-l">Codec</span>
-              <span class="pv-f-c" id="pv-side-codec">
-                <div class="pv-codec" id="pv-codec" title="Preview codec — regenerates the samples">
-                  <button data-c="h265" class="on">H.265</button>
-                  <button data-c="h264">H.264</button>
-                </div>
-              </span>
+            <!-- Two groups, set apart: WHAT is sampled (file + where in it), then HOW
+                 it is encoded and compared. Comparing every tier is the main action;
+                 the two-up wipe is a refinement reached from that view. -->
+            <div class="pv-grp" id="pv-grp-sample">
+              <div class="pv-grp-h">Sample</div>
+              <label class="pv-f pv-f-file">
+                <span class="pv-f-l">File</span>
+                <span class="pv-f-c"><b class="pv-src mono" id="pv-src" title="/Volumes/NAS/Movies">NAS/Movies</b>
+                  <button class="tp-tool" id="pv-pick">Select</button></span>
+                <span class="pv-srcinfo mono" id="pv-srcinfo"></span>
+              </label>
+              <span id="pv-pos-home" hidden=""></span>
+              <label class="pv-f" id="pv-pos-field" title="Where in the file the 5 s sample is taken from">
+                <span class="pv-f-l">Position</span>
+                <span class="pv-f-c pv-pos mono">
+                  <input type="range" id="pv-pos" min="0" max="100" value="50"><b id="pv-pos-v">middle</b>
+                </span>
+              </label>
             </div>
-            <!-- Only present when the RUN's codec is AV1 (renderPreviewCodecNote). -->
-            <p class="pv-av1" id="pv-av1" hidden="">These panels are <b>H.265</b> five-second samples whatever the run is set to — AV1 is not sampled. An AV1 run will not land on these sizes — how far off depends on the footage, and the spread has not been re-measured since AV1's encoder settings changed, so no figure is quoted here rather than a stale one. The panels will not tell you what AV1 costs. Judge the tiers here on how they look.</p>
-            <!-- The two pulldowns and the button that acts on them are one group:
-                 pick two encodes, then compare them full screen. "All tiers" and
-                 "Refresh" are separate — they don't depend on the chosen pair. -->
-            <div class="pv-f">
-              <span class="pv-f-l">Compare</span>
-              <span class="pv-f-c pv-cmp" id="pv-cmp" title="Which two encodes to compare">
-                <select id="cmp-a-sel" aria-label="Left panel"></select><span class="vs">vs</span><select id="cmp-b-sel" aria-label="Right panel"></select>
-              </span>
+            <div class="pv-grp" id="pv-grp-enc">
+              <div class="pv-grp-h">Encode</div>
+              <div class="pv-f">
+                <span class="pv-f-l">Codec</span>
+                <span class="pv-f-c" id="pv-side-codec">
+                  <div class="pv-codec" id="pv-codec" title="Preview codec — regenerates the samples">
+                    <button data-c="h265" class="on">H.265</button>
+                    <button data-c="h264">H.264</button>
+                  </div>
+                </span>
+              </div>
+              <div class="pv-f">
+                <span class="pv-f-l">Encoder</span>
+                <span class="pv-f-c" id="pv-side-enc">
+                  <div class="pv-codec" id="pv-enc" title="Which encoder makes the samples — regenerates them. Software samples take longer.">
+                    <button data-e="hw" class="on">Hardware</button>
+                    <button data-e="sw">Software</button>
+                  </div>
+                </span>
+              </div>
+              <!-- Only present when the RUN's codec is AV1 (renderPreviewCodecNote). -->
+              <p class="pv-av1" id="pv-av1" hidden="">These panels are <b>H.265</b> five-second samples whatever the run is set to — AV1 is not sampled. An AV1 run will not land on these sizes — how far off depends on the footage, and the spread has not been re-measured since AV1's encoder settings changed, so no figure is quoted here rather than a stale one. The panels will not tell you what AV1 costs. Judge the tiers here on how they look.</p>
+              <p class="pv-follow mono" id="pv-follow"></p>
             </div>
-            <div class="pv-acts pv-acts-pair">
-              <button class="tp-tool" id="big">Compare fullscreen</button>
-            </div>
-            <div class="pv-acts pv-acts-all">
-              <button class="tp-tool" id="cmp-go">All tiers</button>
-              <button class="tp-tool" id="load">Refresh</button>
+            <!-- The deck's pair is chosen in code (Source vs the run's tier); these stay
+                 as its state and are not shown. -->
+            <span id="pv-cmp" hidden=""><select id="cmp-a-sel" aria-label="Left panel"></select><select id="cmp-b-sel" aria-label="Right panel"></select></span>
+            <div class="pv-acts pv-acts-main">
+              <button class="tp-tool pv-primary" id="cmp-go">Compare all quality tiers</button>
+              <button class="tp-tool" id="load" title="Encode the samples again">Refresh</button>
             </div>
             <div class="pv-foot">
               <button class="linky" id="about-open">About</button>
@@ -3130,6 +3168,7 @@ body{
         <div class="big-row" id="big-tp"></div>
         <div class="big-row big-row-tools" id="big-tools">
           <span id="big-codec-home" hidden=""></span>
+          <button class="tp-tool big-mode" id="big-mode">Compare two side by side</button>
           <span class="big-file mono"><span class="big-file-l">Sample</span>
             <b id="big-src" title="/Volumes/NAS/Movies">NAS/Movies</b>
             <button class="tp-tool" id="big-pick">Select</button></span>
@@ -4641,6 +4680,9 @@ $('#commit').onclick=()=>{
   fly(keyEl,q.id,oi,()=>{
     answers[q.id]=oi;
     if(q.id==='resize') syncResizeHeight();   // keep the previews on the run's frame size
+    if(q.id==='codec' || q.id==='encoder') pvFollowRun();   // previews start as the run will encode
+    if(q.id==='quality' && !PV.pairPicked) pvFillCompare();  // the deck shows the run's tier
+    if(q.id==='saving') pvRenderMeta(), pvNote();             // "left alone" depends on the bar
     // The IGNORE step is now a readout (rules are set in Advanced), so committing it
     // just acknowledges the current ADV.ign* rules — nothing to write here.
     // "New folder" destination → let them pick where the output goes (real app only).
@@ -7157,6 +7199,7 @@ function resetAll(){
                         // or the previews would keep encoding at the old frame size
   SRC=null; step=0; armed=null; window.pendingReconfirm=false;
   trashStatus=null; trashArmed=false;
+  PV.codecPicked=PV.encPicked=false; pvFollowNote();   // previews follow the next run's choices
   if(typeof MR==='object'){ MR.data=null; MR.sel=0; }   // a new folder is a new question
   if(typeof modernForget==='function') modernForget();
   $('#unit').classList.remove('on','dimmed'); $('#unit').classList.add('off');
@@ -7599,6 +7642,10 @@ function pvRenderMeta(){
     // BPP (Bits per Pixel, per Frame): the source's real density on panel 0, each
     // tier's target density on the rest. Seeing source ≤ tier explains a small shrink.
     if(m.bpp) parts.push(`<span class="cd">${m.bpp.toFixed(3)} BPP</span>`);
+    const cell=el.closest('.cell');
+    const alone = i!=='0' && pvLeftAlone(m.bpp);
+    if(cell) cell.classList.toggle('alone', alone);
+    if(alone) parts.push(`<span class="alone-tag" title="The source is ${(+PV.srcBpp).toFixed(3)} BPP. At this tier the run would leave the file alone, so this panel cannot look better than the source.">${m.bpp>=PV.srcBpp?'above source':'left alone'}</span>`);
     if(full && srcFull){
       if(i==='0'){ parts.push(`<span class="df sm">source</span>`); }
       else { const d=Math.round((full/srcFull-1)*100);
@@ -7627,7 +7674,7 @@ window.__vtcPreviewPanel = (p)=>{
   const cell=$('#grid').querySelector(`.cell[data-i="${p.i}"]`); if(!cell) return;
   const te=$('#grid').querySelector(`[data-t="${p.i}"]`); if(te) te.textContent=p.label||('#'+p.i);
   PV.meta[p.i]={label:p.label, codec:p.codec, bytes:p.bytes||0, bpp:p.bpp||0, url:p.url, error:!!p.error};
-  pvRenderMeta(); pvFillCompare();
+  pvRenderMeta(); pvFillCompare(); pvNote();
   // The fullscreen pickers are built when the compare view OPENS. Panels stream in
   // one tier at a time, so opening it early left those two dropdowns frozen with
   // only the tiers that happened to have finished — Source, OK, Good and no more.
@@ -7648,7 +7695,7 @@ window.__vtcPreviewPanel = (p)=>{
   v.src=p.url; v.load();
 };
 window.__vtcPreviewDone = ()=>{ setEncodingUI(false);
-  $('#prev-note').textContent='Pick the two to compare on the left · drag a panel to pan the crop · scrub to move both together · full screen wipes between them.';
+  pvNote();
   // Any regenerate — a new sample OR a retuned tier bpp — rebuilds the panels. If
   // the enlarged wipe is open, re-point it at the fresh encodes so a bpp change is
   // visible there too, not only in the deck grid.
@@ -7776,6 +7823,7 @@ function bigMoveTransport(){
   $('#big-tp').appendChild($('#transport'));
   $('#big-tp').appendChild($('#ticks'));
   $('#big-tools').insertBefore($('#pv-codec'), $('#big-codec-home'));
+  $('#big-tools').insertBefore($('#pv-enc'), $('#big-codec-home'));
   $('#big-tools').insertBefore($('#pv-pos-field'), $('#pv-codec'));   // slider, left of codec
   $('#big-src').textContent = $('#pv-src').textContent;
   const bi=$('#big-srcinfo'); if(bi) bi.textContent = $('#pv-srcinfo').textContent;
@@ -7786,6 +7834,7 @@ function restorePreviews(){
   pane.insertBefore($('#transport'), $('#big-tp-home'));
   pane.insertBefore($('#ticks'), $('#big-tp-home'));
   const codecHome=$('#pv-side-codec'); if(codecHome) codecHome.appendChild($('#pv-codec'));
+  const encHome=$('#pv-side-enc'); if(encHome) encHome.appendChild($('#pv-enc'));
   const posHome=$('#pv-pos-home'); if(posHome && posHome.parentNode) posHome.parentNode.insertBefore($('#pv-pos-field'), posHome.nextSibling);
   $('#big-sheet').classList.remove('on');
   $('#big-grid').hidden=false; $('#big-compare').hidden=true;
@@ -7799,7 +7848,10 @@ const bigOn=()=>{                                    // grid fullscreen (all tie
   $('#grid').classList.remove('pair');
   $('#grid').querySelectorAll('.cell').forEach(c=>c.classList.remove('off'));
   $('#big-grid').appendChild($('#grid')); bigMoveTransport();
-  $('#big-e').textContent='Drag a panel to pan · scrub to compare a moment · every panel is the same 1:1 crop';
+  $('#big-e').textContent = pvAllAlone()
+    ? `The source is ${(+PV.srcBpp).toFixed(3)} BPP — every tier is at or above it, so a run would leave this file alone and these panels cannot differ from it`
+    : 'Drag a panel to pan · scrub to compare a moment · every panel is the same 1:1 crop';
+  $('#big-mode').textContent='Compare two side by side';
   $('#big-sheet').classList.add('on');
   goFullscreen();
   requestAnimationFrame(pvApply);
@@ -7810,9 +7862,18 @@ document.addEventListener('fullscreenchange', ()=>{
   if(document.fullscreenElement && PV.compare) PV.cmpFresh=true;   // re-centre cover at the real size
   requestAnimationFrame(pvApply);
 });
-// Full screen opens the wipe on whichever two the deck is comparing — the same
-// pair, the same frame, more pixels. All tiers is the six-up.
-$('#big').onclick=()=>{
+// Comparing every tier is the main view. From it, the wipe compares two of them
+// side by side — a refinement, so it is offered there rather than on the deck. It
+// opens on the deck's pair (Source vs the run's tier), and its Left/Right pickers
+// change either side. The same button goes back to the six-up.
+$('#big-mode').onclick=()=>{
+  if(PV.compare){
+    ['cmp-a','cmp-b'].forEach(id=>{ const v=document.getElementById(id); if(v){ v.pause(); v.removeAttribute('src'); v.load(); } });
+    PV.compare=null; PV.playing=false;
+    $('#big-grid').hidden=false; $('#big-compare').hidden=true;
+    bigOn();
+    return;
+  }
   if(!Object.keys(PV.meta).length) return;
   openCompare($('#cmp-a-sel').value, $('#cmp-b-sel').value);
 };
@@ -7836,8 +7897,9 @@ function pvFillCompare(){
   // landed. Until the user picks for themselves, keep re-deriving the default, so
   // it lands on Excellent as soon as Excellent exists.
   a.value = (PV.pairPicked && av) || '0';                     // default A = Source
-  b.value = (PV.pairPicked && bv) || (PV.meta['3'] ? '3'
-             : (b.options[b.options.length-1]||{}).value);    // default B = Excellent
+  const runTier = (answers.quality!==undefined) ? String(answers.quality+1) : '3';
+  b.value = (PV.pairPicked && bv) || (PV.meta[runTier] ? runTier
+             : (b.options[b.options.length-1]||{}).value);    // default B = the run's tier
   pvShowPair();                                      // the deck shows exactly this pair
 }
 function cmpSetSplit(pct){
@@ -7874,6 +7936,7 @@ function openCompare(ai, bi){
   bigMoveTransport();
   $('#big-grid').hidden=true; $('#big-compare').hidden=false;
   $('#big-e').textContent='Drag the handle to wipe between the two · drag elsewhere to pan · scrub to move both together';
+  $('#big-mode').textContent='Back to all tiers';
   cmpSetSplit(50);
   const ready=()=>{ if(va.videoWidth){ PV.sw=va.videoWidth; PV.sh=va.videoHeight; }
     if(va.duration&&isFinite(va.duration)) PV.dur=va.duration;
@@ -8004,22 +8067,101 @@ function renderPreviewCodecNote(){
   const el = document.getElementById('pv-av1');
   if(el) el.hidden = answers.codec !== 2;
 }
-let pvCodec='h265', pvPos=0.5;
-$('#load').onclick=()=>{ if(window.__vtcRegenPreviews) window.__vtcRegenPreviews(pvCodec, pvPos); };
+let pvCodec='h265', pvPos=0.5, pvEnc='hw';
+const pvRegen = ()=>{ if(window.__vtcRegenPreviews) window.__vtcRegenPreviews(pvCodec, pvPos, pvEnc); };
+$('#load').onclick=pvRegen;
 // choose where in the first file the 5s sample comes from, then regenerate
 const pvPosLabel=v=> v<=2?'start':v>=98?'end':v===50?'middle':v+'%';
 $('#pv-pos').oninput=e=>{ $('#pv-pos-v').textContent=pvPosLabel(+e.target.value); };
 $('#pv-pos').onchange=e=>{ pvPos=+e.target.value/100;
-  if(window.__vtcRegenPreviews) window.__vtcRegenPreviews(pvCodec, pvPos); };
+  pvRegen(); };
 // switch preview codec and regenerate the samples at the new codec
 $('#pv-codec').querySelectorAll('button').forEach(b=>{
   b.onclick=()=>{
     if(b.classList.contains('on')) return;
     $('#pv-codec').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
     pvCodec=b.dataset.c;
-    if(window.__vtcRegenPreviews) window.__vtcRegenPreviews(pvCodec, pvPos);
+    PV.codecPicked=true;                       // the user's choice now; stop following the run
+    pvFollowNote(); pvRegen();
   };
 });
+// switch preview encoder (hardware / software) the same way
+$('#pv-enc').querySelectorAll('button').forEach(b=>{
+  b.onclick=()=>{
+    if(b.classList.contains('on') || b.disabled) return;
+    $('#pv-enc').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+    pvEnc=b.dataset.e;
+    PV.encPicked=true;
+    pvFollowNote(); pvRegen();
+  };
+});
+// The previews start out showing what the RUN will do: the codec and encoder the
+// walkthrough has chosen. Changing either here makes it the user's choice, and it
+// stops following until a new folder or Start over.
+function pvSetSeg(id, attr, val){
+  document.querySelectorAll(`#${id} button`).forEach(x=>x.classList.toggle('on', x.dataset[attr]===val));
+}
+function pvFollowRun(){
+  let changed=false;
+  const hw=window.__vtcHW;
+  if(!PV.codecPicked && answers.codec!==undefined){
+    // H.264 previews as H.264; H.265 and AV1 as H.265 (AV1 is not sampled). Where the
+    // webview cannot play HEVC (Windows) previews stay H.264 whatever the run.
+    let want = answers.codec===0 ? 'h264' : 'h265';
+    if(hw && hw.preview_codec==='h264') want='h264';
+    if(want!==pvCodec){ pvCodec=want; pvSetSeg('pv-codec','c',want); changed=true; }
+  }
+  if(!PV.encPicked && answers.encoder!==undefined){
+    let want = answers.encoder===1 ? 'sw' : 'hw';
+    if(hw && !hw.available) want='sw';
+    if(want!==pvEnc){ pvEnc=want; pvSetSeg('pv-enc','e',want); changed=true; }
+  }
+  pvFollowNote();
+  if(changed && SRC) pvRegen();
+}
+function pvFollowNote(){
+  const el=$('#pv-follow'); if(!el) return;
+  const cn = pvCodec==='h264' ? 'H.264' : 'H.265', en = pvEnc==='sw' ? 'software' : 'hardware';
+  const follows = !PV.codecPicked && !PV.encPicked && (answers.codec!==undefined || answers.encoder!==undefined);
+  el.textContent = follows ? `${cn} · ${en}, as the run is set`
+    : (PV.codecPicked||PV.encPicked) ? `${cn} · ${en} · your choice, not the run's` : '';
+  el.hidden = !el.textContent;
+}
+// The note above the panels. It says when the panels CANNOT show a difference: a
+// tier at or above the source's own density is one the run would leave alone, so
+// its panel is the source again — not a sign the encoder is broken.
+function pvAllAlone(){
+  const tiers=Object.entries(PV.meta).filter(([i,m])=>i!=='0' && m.bpp && !m.error);
+  return !!PV.srcBpp && tiers.length>0 && tiers.every(([i,m])=>pvLeftAlone(m.bpp));
+}
+function pvNote(){
+  const n=$('#prev-note'); if(!n) return;
+  const tiers=Object.entries(PV.meta).filter(([i,m])=>i!=='0' && m.bpp && !m.error);
+  const left=tiers.filter(([i,m])=>pvLeftAlone(m.bpp));
+  if(pvAllAlone()){
+    const low=Math.min(...tiers.map(([i,m])=>m.bpp));
+    n.innerHTML=`<b>These previews cannot show a difference.</b> The source is ${(+PV.srcBpp).toFixed(3)} BPP and the lowest tier is ${low.toFixed(3)} BPP, so every tier is at or above it and a run would leave this file alone. Select a larger or less compressed file to judge the tiers.`;
+    n.classList.add('warn'); return;
+  }
+  n.classList.remove('warn');
+  n.textContent = left.length
+    ? `Tiers marked “left alone” are at or near the source's own density (${(+PV.srcBpp).toFixed(3)} BPP): a run would not re-encode this file at them. · Drag a panel to pan · scrub to move both together.`
+    : 'Source against the tier the run is set to · Compare all quality tiers for every tier and a side-by-side wipe · drag a panel to pan · scrub to move both together.';
+}
+// Would the run leave the source alone at a tier of this density? The same two gates
+// the engine applies (pipeline.decide): the source must be more than the re-encode
+// tolerance over the target, and the target must clear the saving bar.
+function pvLeftAlone(bpp){
+  if(!PV.srcBpp || !bpp) return false;
+  const tol = 1 + ((window.ADV && +ADV.tol>=0 && ADV.tol!=='') ? +ADV.tol : 10)/100;
+  const sav = pvSavingBar();
+  return !(PV.srcBpp > bpp*tol && bpp <= PV.srcBpp*(1-sav));
+}
+function pvSavingBar(){
+  const i=answers.saving;
+  if(i===3){ const n=parseInt(window.ADV&&ADV.savingCustom,10); return (isFinite(n)&&n>0) ? Math.min(90,Math.max(1,n))/100 : 0.25; }
+  return [0.15,0.25,0.40][i] ?? 0.25;
+}
 // Two <video> elements told to play at the same moment do not stay together:
 // each has its own clock and its own decoder, so they separate by a frame, then
 // two, then three. Pausing hid it, because pause re-seeks both to one position —
