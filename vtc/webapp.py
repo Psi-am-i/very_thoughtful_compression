@@ -1195,13 +1195,14 @@ def _observed_rate(results: list) -> float | None:
     work = elapsed = 0.0
     for r in results:
         d = getattr(r, "detail", None)
-        if not d or d.mode not in ("shrink", "transcode") or r.elapsed_s <= 0:
+        worked = r.elapsed_s - getattr(r, "waited_s", 0.0)    # not time blocked on space
+        if not d or d.mode not in ("shrink", "transcode") or worked <= 0:
             continue
         w = pipeline.encode_work(d.out_width or d.width, d.out_height or d.height,
                                  d.fps, d.duration)
         if w > 0:
             work += w
-            elapsed += r.elapsed_s
+            elapsed += worked
     return (work / elapsed) if work > 0 and elapsed > 0 else None
 
 
@@ -1224,7 +1225,8 @@ def _observed_remux_rate(results: list) -> float | None:
     """Source bytes per wall-clock second over this run's remuxes (copy back included)."""
     size = elapsed = 0.0
     for r in results:
-        if r.outcome is not Outcome.REMUX or r.elapsed_s <= 0:
+        worked = r.elapsed_s - getattr(r, "waited_s", 0.0)
+        if r.outcome is not Outcome.REMUX or worked <= 0:
             continue
         b = r.src_bytes
         if not b:
@@ -1233,7 +1235,7 @@ def _observed_remux_rate(results: list) -> float | None:
             except OSError:
                 continue
         size += b
-        elapsed += r.elapsed_s
+        elapsed += worked
     return (size / elapsed) if size > 0 and elapsed > 0 else None
 
 

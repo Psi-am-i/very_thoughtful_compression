@@ -132,6 +132,24 @@ def _reachable(path: Path, timeout: float = _REACH_TIMEOUT_S, write: bool = True
     return result["ok"] if not t.is_alive() else False
 
 
+# Seconds this thread has spent blocked on a full disk or a missing volume. A file's
+# wall time minus this is what its work cost; without it, a remux that sat behind a
+# full Beast overnight would teach the ETA that remuxes take nine hours.
+_waited = threading.local()
+
+
+def waited_reset() -> None:
+    _waited.s = 0.0
+
+
+def waited_s() -> float:
+    return getattr(_waited, "s", 0.0)
+
+
+def _add_wait(t0: float) -> None:
+    _waited.s = waited_s() + (time.monotonic() - t0)
+
+
 def wait_reachable(path: Path, notify: NotifyCB | None = None,
                    give_up: AbortCB | None = None,
                    reachable: Callable[[Path], bool] | None = None,
@@ -154,10 +172,14 @@ def _wait_for_volume(path: Path, notify: NotifyCB | None, abort: AbortCB | None,
         return True
     if notify:
         notify(STUCK, str(path))
-    while not reachable(path):
-        if abort and abort():
-            return False
-        time.sleep(poll)
+    t0 = time.monotonic()
+    try:
+        while not reachable(path):
+            if abort and abort():
+                return False
+            time.sleep(poll)
+    finally:
+        _add_wait(t0)
     if notify:
         notify(BACK, str(path))
     return True
@@ -227,6 +249,7 @@ def wait_for_space(path: Path, need: int, notify: NotifyCB | None = None,
     if notify:
         notify(FULL, key, {"free": have, "need": need})
     ok = True
+    t0 = time.monotonic()
     try:
         while True:
             if give_up and give_up():
@@ -237,6 +260,7 @@ def wait_for_space(path: Path, need: int, notify: NotifyCB | None = None,
             if have is None or have >= need:
                 break
     finally:
+        _add_wait(t0)
         with _space_lock:
             _space_waiters[key] -= 1
             last = _space_waiters[key] <= 0

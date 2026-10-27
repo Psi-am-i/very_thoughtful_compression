@@ -139,6 +139,7 @@ class FileResult:
     src_bytes: int = 0          # source size (for space-savings; 0 if not replaced)
     out_bytes: int = 0          # output size (for space-savings; 0 if not replaced)
     elapsed_s: float = 0.0
+    waited_s: float = 0.0       # of elapsed_s, time blocked on a full disk or missing volume
     notes: list[Note] = field(default_factory=list)
     detail: FileDetail | None = None    # structured "what happened" (changed files)
 

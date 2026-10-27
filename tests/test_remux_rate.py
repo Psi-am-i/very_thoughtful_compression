@@ -40,3 +40,23 @@ def test_a_finished_run_stores_the_remux_rate_for_its_route(monkeypatch):
     api._record_rate(cfg, [r])
     assert api._adv["remuxRates"] == {"/Volumes/Beast 8TB>/Volumes/Beast 8TB|j2": 1e7}
     assert "remuxRates" in webapp._ENGINE_OWNED
+
+
+def test_time_blocked_on_a_full_disk_is_not_remux_time():
+    """A remux that sat behind a full Beast overnight must not teach the ETA that
+    remuxes take hours (25-26 Oct: full 19:03, room 03:43)."""
+    quick = FileResult(Path("/x/a.mkv"), Outcome.REMUX, src_bytes=3_000_000_000)
+    quick.elapsed_s = 420.0
+    stuck = FileResult(Path("/x/a.mkv"), Outcome.REMUX, src_bytes=3_000_000_000)
+    stuck.elapsed_s, stuck.waited_s = 30_000.0, 29_580.0
+    assert webapp._observed_remux_rate([stuck]) == webapp._observed_remux_rate([quick])
+
+
+def test_wait_for_space_counts_the_wait_on_this_thread():
+    from vtc import netmove
+    frees = iter([0, 0, 10**12])
+    netmove.waited_reset()
+    assert netmove.wait_for_space(Path("/tmp"), 10**9, poll=0.05, free=lambda p: next(frees))
+    assert 0.08 <= netmove.waited_s() < 2.0
+    netmove.waited_reset()
+    assert netmove.waited_s() == 0.0

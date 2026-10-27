@@ -1029,6 +1029,7 @@ def run(config: RunConfig, progress: ProgressCB | None = None,
         # built on it — so it is taken here, at the one point every return path
         # from process_file passes through, rather than at any of the dozen inside.
         t0 = time.monotonic()
+        netmove.waited_reset()
         try:
             r = process_file(config, ledger, hw, f, progress, notify=notify, probed=probed)
         except Exception as e:  # noqa: BLE001 — one file must never end the whole run
@@ -1042,6 +1043,7 @@ def run(config: RunConfig, progress: ProgressCB | None = None,
                            notes=[Note("ERROR", f"unexpected error, original left untouched: {e}")])
         if r is not None:
             r.elapsed_s = time.monotonic() - t0
+            r.waited_s = min(r.elapsed_s, netmove.waited_s())
         return r
 
     with ThreadPoolExecutor(max_workers=max(1, config.jobs)) as pool:
