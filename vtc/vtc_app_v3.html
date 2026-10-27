@@ -953,7 +953,7 @@ body{
 .u-tool-d{grid-area:d;font-size:13.5px;color:var(--ink-2);line-height:1.55;margin-top:4px}
 /* Results */
 .u-results{display:flex;flex-direction:column;min-height:0;flex:1}
-.u-res-head{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:18px;
+.u-res-head{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:18px;
   padding:20px 30px 16px;border-bottom:1px solid var(--rule)}
 .u-back{font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:600;letter-spacing:.1em;
   text-transform:uppercase;padding:7px 12px;cursor:pointer;color:var(--ink-2);
@@ -975,7 +975,16 @@ body{
 .u-seg button{font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:600;letter-spacing:.05em;
   padding:6px 11px;border:0;border-left:1px solid var(--rule);background:var(--panel);color:var(--ink-2);cursor:pointer}
 .u-seg button:first-child{border-left:0}
-.u-seg button.on{background:var(--accent);color:#fff}
+.u-seg button.on{background:var(--ink);color:var(--paper)}
+.u-seg button:disabled{cursor:default;opacity:.5}
+.u-settings{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 30px;
+  border-bottom:1px solid var(--rule);background:var(--paper-2)}
+.u-settings-h{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.2em;
+  text-transform:uppercase;color:var(--ink);font-weight:600}
+.u-settings .u-res-tools{justify-content:flex-start}
+.u-settings-n{font-size:11.5px;color:var(--ink-2);margin-left:auto}
+.u-ready{padding:30px 4px;max-width:70ch;font-size:14px;color:var(--ink-2);line-height:1.6}
+.u-ready b{color:var(--ink)}
 .u-seg-l{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);margin-right:2px}
 .u-res-tools{flex-wrap:wrap;justify-content:flex-end}
 /* the conditional re-encode sub-option: only meaningful under "scan & remux", so it
@@ -2053,7 +2062,7 @@ body{
       <section class="u-land" id="u-land">
         <div class="u-lead">
           <h1 class="q-title">Utilities</h1>
-          <p class="q-sub">Fast fixes that are not a re-encode. Point at a folder and <b>scan</b> — a library of a few thousand files takes a couple of minutes, and you can stop it whenever you like. Then pick which files to fix and apply, or choose <b>Scan &amp; fix</b> to repair every applicable file automatically. By default nothing is changed until you say so.</p>
+          <p class="q-sub">Fast fixes that are not a re-encode. Point at a folder and <b>scan</b> — a library of a few thousand files takes a couple of minutes, and you can stop it whenever you like. Choosing a tool opens its settings; nothing runs until you press <b>Start scan</b>, and nothing is changed until you press the fix button after it. A fix <b>replaces the file in place</b> — there is no archive copy, whatever the Destination setting says — and a change of container removes the original.</p>
         </div>
         <!-- Which folder. Both tools take one, and until this pass there was nowhere
              to say which: the engine fell back to whatever the compression flow had
@@ -2069,7 +2078,7 @@ body{
               <svg viewBox="0 0 34 34" aria-hidden="true"><rect x="5" y="9" width="24" height="16" rx="1.5" class="gl-cut"></rect><rect x="5" y="9" width="6" height="16" class="gl-hot"></rect><path d="M15 13 l5 4 -5 4" class="gl-hot-s"></path></svg>
             </span>
             <span class="u-tool-t">Faststart remux</span>
-            <span class="u-tool-d">Move the index to the front so a file starts playing before it has fully downloaded — the <i>moov</i> atom in an MP4, the Cues in an MKV. A stream copy: no re-encode, seconds not hours. Scan and pick, or Scan &amp; fix the lot; keep the container or change it on the way through. A file whose index has come adrift from its media is flagged and <b>never</b> remuxed — that one is not harmless.</span>
+            <span class="u-tool-d">Move the index to the front so a file starts playing before it has fully downloaded — the <i>moov</i> atom in an MP4, the Cues in an MKV. A stream copy: no re-encode, seconds not hours. Pick the files after the scan, or have every fixable file selected; keep the container or change it on the way through. A file whose index has come adrift from its media is flagged and <b>never</b> remuxed — that one is not harmless.</span>
           </button>
           <button class="u-tool" data-tool="health">
             <span class="u-tool-g">
@@ -2090,7 +2099,14 @@ body{
             <h1 class="q-title" id="u-res-h">—</h1>
             <p class="u-res-sub mono" id="u-res-sub"></p>
           </div>
+        </div>
+        <!-- Settings, apart from the action. Every control here is a setting: none of
+             them starts anything. They are locked while a scan runs. The one button
+             that DOES something is in the footer. -->
+        <div class="u-settings" id="u-settings">
+          <span class="u-settings-h">Settings</span>
           <div class="u-res-tools" id="u-res-tools"></div>
+          <span class="u-settings-n mono" id="u-settings-n"></span>
         </div>
         <div class="u-list-wrap">
           <div class="u-list" id="u-list"></div>
@@ -8421,10 +8437,22 @@ async function uOpen(tool){
   // than opening a results view whose only possible answer is "no folder".
   if(!uFolder()){ await uPickFolder(); if(!uFolder()) return; }
   U.tool=tool; U.container='keep'; U.mode='scan'; U.reencode=false; U.decode=0;
+  U.phase='setup'; U.stale=false; U.rows=[]; U.err='';
   $('#u-land').hidden=true; $('#u-results').hidden=false;
   $('#u-res-h').textContent = tool==='faststart' ? 'Faststart remux' : 'File-health scan';
+  // Opening a tool sets it up; it does not start it. The settings come first, and
+  // the scan begins only when the user presses Start scan.
   uRenderMode();
-  uScan();
+  uRenderList();
+}
+// Every setting is locked while a scan runs: some (decode depth) would have to
+// restart it, the rest would change a run already under way. One rule, said once.
+function uSettingsEnabled(on){
+  const box=$('#u-res-tools'); if(!box) return;
+  box.querySelectorAll('button,input').forEach(el=>{ el.disabled=!on; });
+  const ro=$('#u-reopt'); if(ro) ro.classList.toggle('off', !on);
+  const n=$('#u-settings-n');
+  if(n) n.textContent = on ? (U.stale ? 'Changed — scan again to apply' : '') : 'Locked while scanning — stop the scan to change them';
 }
 // The run-mode controls, shared by BOTH tools: a two-way segment.
 //   Faststart:  Scan · Scan & fix        (fix = remux; a container choice rides along)
@@ -8435,12 +8463,12 @@ async function uOpen(tool){
 function uRenderMode(){
   const el=$('#u-res-tools'); if(!el) return;
   const m=U.mode, fs=U.tool==='faststart';
-  const fixLabel = fs ? 'Scan &amp; fix' : 'Scan &amp; remux';
+  const fixLabel = fs ? 'Fix every file' : 'Repair every file';
   let html =
-      `<span class="u-seg-l">Run</span>`
+      `<span class="u-seg-l" title="What happens once the scan has finished. Nothing is changed during the scan itself.">After the scan</span>`
     + `<span class="u-seg" id="u-mode">`
-    +   `<button data-v="scan" class="${m==='scan'?'on':''}">Scan</button>`
-    +   `<button data-v="fix" class="${m==='fix'?'on':''}">${fixLabel}</button>`
+    +   `<button data-v="scan" class="${m==='scan'?'on':''}" title="List what was found and let you choose which files to fix">I'll choose</button>`
+    +   `<button data-v="fix" class="${m==='fix'?'on':''}" title="Select every file that can be fixed; you still press the button to apply">${fixLabel}</button>`
     + `</span>`;
   // Faststart carries a container choice alongside the run mode.
   if(fs){
@@ -8489,10 +8517,14 @@ function uRenderMode(){
   if(deep) deep.querySelectorAll('button').forEach(b=>b.onclick=()=>{
     if(U.scanning) return;
     U.decode=parseInt(b.dataset.v,10);
-    uRenderMode(); uScan();                 // it is a scan parameter: it has to re-scan
+    // A scan parameter: results from the old depth no longer answer the question.
+    // Say so and let the user start the new scan; never restart one behind their back.
+    if(U.phase==='scanned') U.stale=true;
+    uRenderMode(); uRenderList();
   });
   const chk=$('#u-rechk');
   if(chk) chk.onchange=()=>{ U.reencode=chk.checked; uRenderList(); };
+  uSettingsEnabled(!U.scanning);
 }
 function uBack(){
   if(U.scanning) uStop();
@@ -8507,10 +8539,12 @@ function uBack(){
 // __vtcUtilProgress, finishing on __vtcUtilScanDone. Standalone: the mock below
 // drives exactly the same two callbacks, so there is one code path afterwards.
 function uScan(){
+  U.phase='scanning'; U.stale=false;
   U.scanning=true; U.stopping=false; U.stopped=false;
   U.rows=[]; U.err=''; U.fixed={};
   U.scanned=0; U.total=0; U.cur='';
   $('#u-empty').hidden=true;
+  uSettingsEnabled(false);
   uScanUI();
   const api=uApi();
   if(!api){ uMockScan(); return; }
@@ -8523,7 +8557,8 @@ function uScan(){
 const U_ERR = { 'no folder':'That folder could not be read, so there was nothing to look at.',
                 'nothing selected':'No file was selected, so there was nothing to do.' };
 function uScanFailed(msg){
-  U.scanning=false; U.stopping=false;
+  U.scanning=false; U.stopping=false; U.phase='scanned';
+  uSettingsEnabled(true);
   U.err = '<b>That could not run.</b> ' + uEsc(U_ERR[msg] || msg || '')
         + ' Nothing was changed — every file is exactly as it was.';
   uRenderList();
@@ -8556,7 +8591,7 @@ function uScanUI(){
   }
   $('#u-foot-n').innerHTML = 'A scan changes nothing. Stop it whenever you like — '
     + 'what has been scanned by then is kept.';
-  uDeepEnabled(false);   // changing the depth mid-scan would restart it
+  uSettingsEnabled(false);   // every setting is locked mid-scan
 }
 // The decode-depth segment is a SCAN parameter, so it is dead while one runs.
 function uDeepEnabled(on){
@@ -8588,7 +8623,8 @@ window.__vtcUtilProgress = (p)=>{
 };
 window.__vtcUtilScanDone = (r)=>{
   r=r||{};
-  U.scanning=false; U.stopping=false;
+  U.scanning=false; U.stopping=false; U.phase='scanned';
+  uSettingsEnabled(true);
   if(r.error){ uScanFailed(r.error); return; }
   U.rows = (r.rows||[]).map(uNormalise);
   U.stopped = !!r.stopped;
@@ -8650,11 +8686,22 @@ function uNoRemedy(r){
   if(r.kind==='codec')
     return 'the file is fine as it is — this codec simply cannot be stream-copied into MP4';
   if(r.fix==='reencode')
-    return 'only the deep repair can reach this · turn on “Allow the deep repair” above';
+    return 'only the deep repair can reach this · turn on “Deep repair” in Settings above';
   return 'no automatic remedy';
 }
 function uRenderList(){
   const list=$('#u-list'); if(!list) return;
+  if(U.phase==='setup'){
+    const fs=U.tool==='faststart';
+    list.innerHTML = `<div class="u-ready">`
+      + `Nothing has been looked at yet. Check the settings above, then press <b>Start scan</b>.<br>`
+      + (fs ? `The scan reads each file's layout and changes nothing. `
+            : `The scan reads each file's headers${U.decode ? ' and decodes '+(U.decode<0?'the whole file':U.decode+' seconds of it') : ''} and changes nothing. `)
+      + `You can stop it at any time; what has been scanned by then is kept.</div>`;
+    $('#u-empty').hidden=true;
+    $('#u-res-sub').textContent = uFolder(); $('#u-res-sub').title = uFolder();
+    uFoot(); return;
+  }
   if(U.err){
     list.innerHTML = `<div class="u-err">${U.err}</div>`;
     $('#u-empty').hidden=true;
@@ -8694,7 +8741,7 @@ function uRenderList(){
         const on = (!nav && r.action===a) ? ' on' : '';
         const dis = (!nav && locked) ? ' disabled' : '';
         const ttl = nav
-          ? 'Open the File-health tool on this folder — its ladder rebuilds a desynchronised index losslessly. (It re-scans.)'
+          ? 'Open the File-health tool on this folder — its ladder rebuilds a desynchronised index losslessly. (It opens ready to scan.)'
           : '';
         return `<button class="u-act${on}${dis}" data-i="${i}" data-a="${a}"`
              + `${(!nav && locked)?' disabled':''} title="${uEsc(ttl)}">${uEsc(lab)}</button>`;
@@ -8733,6 +8780,14 @@ function uRenderList(){
 function uFoot(){
   const run=$('#u-run'); if(!run) return;
   if(U.scanning) return;                       // uScanUI owns the footer mid-scan
+  if(U.phase==='setup' || U.stale){
+    run.disabled=false;
+    run.textContent = U.stale ? 'Scan again' : 'Start scan';
+    $('#u-foot-n').innerHTML = U.stale
+      ? 'The settings changed since this scan. Scan again to see results for them.'
+      : 'A scan changes nothing. Fixing happens only when you press the button after it.';
+    return;
+  }
   const chosen = U.rows.filter(r=>r.action && r.action!=='health');
   const remux = chosen.filter(r=>r.action==='remux').length;
   const rep   = chosen.filter(r=>r.action==='repair').length;
@@ -8752,10 +8807,10 @@ function uFoot(){
   if(U.mode==='fix'){
     // Scan & fix: the selection is automatic and the run goes straight to the report.
     $('#u-foot-n').innerHTML = chosen.length
-      ? join(bits.join(' · ')+cont+' · applied automatically', goneBit)
+      ? join(bits.join(' · ')+cont+' · every fixable file selected', goneBit)
       : join('Nothing to fix — every file scanned clean.', goneBit);
     run.disabled = false;
-    run.textContent = chosen.length ? (U.tool==='faststart'?'Scan & fix':'Scan & remux') : 'View report';
+    run.textContent = chosen.length ? `Fix ${uNum(chosen.length)} file${chosen.length===1?'':'s'}` : 'View report';
     return;
   }
   // Scan: the user picks, then applies "Fix selected".
@@ -8773,6 +8828,7 @@ function uFoot(){
 // drives the same two callbacks, refusals included.
 function uRun(){
   if(U.scanning){ uStop(); return; }
+  if(U.phase==='setup' || U.stale){ uScan(); return; }
   const chosen = U.rows.filter(r=>r.action && r.action!=='health');
   // Nothing to apply: go straight to a report so the user still gets a clear
   // "here's what the scan found" summary — and, for anything past saving, the

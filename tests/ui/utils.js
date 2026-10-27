@@ -34,8 +34,17 @@ setTimeout(async ()=>{
 
   // ── the faststart scan: progressive, counted, stoppable
   d.querySelector('#u-land .u-tool[data-tool="faststart"]').click();
+  await sleep(300);
+  // Opening a tool sets it up; the user starts the scan (27 Oct: it used to start
+  // the moment a tool was chosen).
+  ck('choosing a tool does not start a scan', w.eval('U.scanning'), false);
+  ck('...the one action is Start scan', $('#u-run').textContent, 'Start scan');
+  ck('...the settings are a separate, labelled group', !!$('#u-settings .u-settings-h'), true);
+  $('#u-run').click();
   await sleep(500);
   ck('a scan is running', w.eval('U.scanning'), true);
+  ck('...every setting is locked while it runs',
+     [...d.querySelectorAll('#u-res-tools button')].every(b=>b.disabled), true);
   ck('...and it counts', /Scanned \d+ of \d+/.test($('#u-list .u-scan-n').textContent), true);
   ck('...names the file it is on', $('#u-list .u-scan-c').textContent.length>0, true);
   ck('...and the footer button stops it', $('#u-run').textContent, 'Stop');
@@ -68,6 +77,7 @@ setTimeout(async ()=>{
   // ── File-health: every fault kind the engine can return
   w.eval('uBack()');
   d.querySelector('#u-land .u-tool[data-tool="health"]').click();
+  await sleep(100); $('#u-run').click();
   await sleep(3200);
   ck('the health scan lands', w.eval('U.scanning'), false);
   const byKind = k => rows().find((r,i)=>w.eval('U.rows')[i].kind===k);
@@ -93,7 +103,7 @@ setTimeout(async ()=>{
   // ── the deep repair is opt-in, and gates the rows only it can reach
   const nal = () => rows().find((r,i)=>w.eval('U.rows')[i].kind==='nal');
   ck('a bitstream fault has no action until the deep repair is allowed', acts(nal()), []);
-  ck('...and says so', /turn on “Allow the deep repair”/.test(nal().querySelector('.u-row-x').textContent), true);
+  ck('...and says so', /turn on “Deep repair”/.test(nal().querySelector('.u-row-x').textContent), true);
   $('#u-rechk').checked=true; $('#u-rechk').onchange();
   ck('allowing it offers the repair', acts(nal()), ['Repair']);
   ck('...it is a ladder, not a re-encode, in the label',
@@ -152,6 +162,7 @@ setTimeout(async ()=>{
   w.eval('shutSheet("#report-sheet")');
   w.eval('uBack()');
   d.querySelector('#u-land .u-tool[data-tool="faststart"]').click();
+  await sleep(100); $('#u-run').click();    // Start
   await sleep(600);
   $('#u-run').click();                      // Stop
   await sleep(400);
