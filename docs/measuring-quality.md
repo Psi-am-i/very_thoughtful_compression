@@ -90,7 +90,8 @@ ladder *below* source density, and there SSIM climbs monotonically on every path
 (H.264 hw +0.01336, H.265 hw +0.01259, AV1 +0.00685).
 
 **A tier only applies to sources dense enough to reach it.** EXCELLENT wants 0.1688
-bpp ≈ 17 Mbps at 1080p24 or 52 Mbps at 4K30, so upper-tier behaviour can only be
+bpp, an H.264 target of ≈ 8.4 Mbps at 1080p24 or ≈ 36 Mbps at 4K30 (frame rate priced by
+`priced_fps`, `vtc/model.py`), so upper-tier behaviour can only be
 calibrated on genuinely dense sources. Production clamps every target to the source
 bitrate, so lean files are skipped entirely — the regime never occurs in a real run.
 
@@ -170,6 +171,11 @@ SVT-AV1 capped CRF     20- 97% with mbr-overshoot-pct=10  <- shipping
 libx264/5 1-pass ABR   93-141% of target, breached the 1.10 gate on 10 of 16 cases
 libx264/5 2-pass ABR   99-103% of target, breached on 0 of 16
 ```
+
+*Current state (2026-10-27):* `mbr-overshoot-pct=10` still ships (`AV1_MBR_OVERSHOOT_PCT`,
+`vtc/encode.py`). The SVT-AV1 rows were measured before variance boost was enabled
+(commits `08af5a0` and `9842493`, both 2026-09-08), which moved the AV1 CRF band by 6–7
+CRF; the 20–97% range has not been re-measured with variance boost on.
 
 Single-pass ABR is eliminated on that evidence alone: landing at 118% of target means
 a file still reads as over-target next run and is re-encoded forever. 2-pass earns its
@@ -360,7 +366,9 @@ A 720p race at 3.64 Mbps is SHRINK at OK and REMUX at EXCELLENT — verified thr
   received exactly its prescribed 60% of H.264's bitrate (5,874 vs 9,715) and was
   ranked *below* H.264 by eye. If that holds, the model's central premise — hand the
   efficient codec fewer bits — is overstated at 1080p. Needs H.264 vs H.265 at matched
-  bitrate.
+  bitrate. *Current state (2026-10-27):* software H.265 is still 0.60 (TEST-PLAN C2 open);
+  hardware H.265 has its own factor, 0.80 at HD (`HW_HEVC_SCALE`, commit `45e6924`),
+  so on a hardware run the model hands H.265 0.80 against AV1's 0.45.
 - **The AV1 factors cannot express the claim anyone would want to test.** They are
   H.265's scaled by a constant — 0.45/0.60 = 0.750, 0.38/0.50 = 0.760, 0.34/0.45 =
   0.756 — so the model asserts AV1 needs ~25% fewer bits than H.265 at *every*
@@ -377,7 +385,9 @@ A 720p race at 3.64 Mbps is SHRINK at OK and REMUX at EXCELLENT — verified thr
   predates a fix to the AV1 path; but this is the specific observation that would
   change them, and the test is a matched-bitrate blind comparison at 1080p.
 - **Every AV1 conclusion predates the `tune` discovery** and must be re-tested with
-  `tune=0` before being acted on.
+  `tune=0` before being acted on. *Current state (2026-10-27):* `tune=0` ships
+  (`AV1_PSY_PARAMS = "tune=0:enable-variance-boost=1"`, `vtc/encode.py`) and the AV1 CRF
+  column was re-fitted against it; the AV1-vs-H.265 comparison itself is still TEST-PLAN C3.
 - **The AV1 efficiency factors have still not been re-measured.** `AV1_FACTOR_HD =
   0.45` and its siblings were set when AV1 was misconfigured three ways — `tune=PSNR`,
   8-bit, and VBR under-feeding it to ~78% of the budget it was given. All three are

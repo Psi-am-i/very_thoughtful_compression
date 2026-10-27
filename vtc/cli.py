@@ -64,11 +64,15 @@ def build_parser() -> argparse.ArgumentParser:
                         "past the real end, damaged containers, decode errors. "
                         "Add --fix to repair what a remux can fix")
     p.add_argument("--fix", action="store_true",
-                   help="with --faststart/--health: actually apply the repair. Without "
-                        "it, both are report-only and change nothing")
+                   help="with --faststart/--health: apply the repair. Without it, both "
+                        "are report-only and change nothing. A repair REPLACES THE FILE IN "
+                        "PLACE with no archive copy, and deletes the original when the "
+                        "container changes")
     p.add_argument("--deep", action="store_true",
-                   help="with --health: decode each file to look for bitstream damage. "
-                        "Much slower — it reads the media, not just the headers")
+                   help="with --health: decode 20 s of each file to look for bitstream "
+                        "damage (slower: it reads the media, not just the headers). With "
+                        "--fix it also allows the repairs beyond a remux, an index rebuild "
+                        "and a re-encode, both of which replace the original in place")
     p.add_argument("--benchmark", action="store_true",
                    help="measure THIS machine on real files from the library and print "
                         "what each encoder actually does — speed and size at the same "
@@ -85,8 +89,10 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--tier", choices=["ok", "good", "excellent", "stellar", "insane"], default="excellent",
                    help="quality tier (default: excellent)")
     q.add_argument("--min-saving", type=float, default=0.25, metavar="FRACTION",
-                   help="minimum size saving for a shrink, e.g. 0.25 = 25%% (default: 0.25). A finished "
-                        "file within the 10%% margin of it is kept: 25%% keeps 22.5%%")
+                   help="minimum size saving for a shrink, e.g. 0.25 = 25%% (default: 0.25). "
+                        "Files predicted to save less are not encoded. A finished file is "
+                        "kept down to the bar less the 10%% re-encode tolerance: 25%% keeps "
+                        "22.5%%")
     q.add_argument("--bpp", type=float, default=None, metavar="BPP",
                    help="override the chosen tier's quality density (bits per pixel per frame), "
                         "e.g. 0.12; default is the tier's own anchored value")
@@ -238,7 +244,8 @@ def interactive_config(src: Path | None) -> RunConfig:
 
     codec = [OutCodec.H265, OutCodec.H264][_menu(
         "Output codec?",
-        ["H.265 / HEVC — ~40-55% smaller, modern players",
+        ["H.265 / HEVC — smaller than H.264 at the same tier (1080p: 20% in hardware, "
+         "40% in software), modern players",
          "H.264 / AVC  — universal playback, larger"], default=1) - 1]
 
     # The Mbps in each label is DERIVED from the tier, never typed in. Hand-written

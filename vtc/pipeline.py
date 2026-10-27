@@ -146,6 +146,10 @@ def iter_scan_entries(config: RunConfig):
         for name in files:
             if name.startswith("._"):
                 continue
+            # A Utilities temp left by a crash (".<stem>.<tag>.part.mp4", written beside
+            # the source) is not a video of the library: never queue it.
+            if name.startswith(".") and ".part" in name:
+                continue
             if Path(name).suffix.lower() not in exts:
                 continue
             path = Path(root) / name

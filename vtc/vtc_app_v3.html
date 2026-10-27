@@ -2518,7 +2518,7 @@ body{
           <div><span>Recovered</span><b class="hot" id="c-saved">—</b></div>
         </div>
         <div class="c-work" id="c-work" hidden=""></div>
-        <p class="sheet-w" id="c-warn"><b>Originals are deleted</b> after each file verifies — the new file must exist, be non-empty, and be smaller. A file that fails verification keeps its original. There is no undo.</p>
+        <p class="sheet-w" id="c-warn"><b>Originals are deleted</b> after each file verifies — the new file must probe as a valid video of the full length and clear the saving check. A file that fails verification keeps its original. There is no undo.</p>
       </div>
       <!-- The settings you chose — the edit surface, secondary to the outcome. -->
       <div class="recap-h mono">Settings · tap any to change it</div>
@@ -2608,7 +2608,7 @@ body{
       <div class="compat-opts" id="compat-opts">
         <button class="compat-opt" data-v="convert">
           <b>Convert all to MP4 <span style="color:var(--ink-3);font-weight:400">· remux + convert legacy</span></b>
-          <span>Usually lossless and quick — seconds, not hours. Old legacy codecs (MPEG-2, VC-1, WMV) are re-encoded at close to their original bitrate, so any quality change is almost imperceptible.</span></button>
+          <span>Usually lossless and quick — seconds, not hours. Old legacy codecs (MPEG-2, VC-1, WMV) are re-encoded at 85% of their original bitrate with a slower, more careful preset, so any quality change is almost imperceptible.</span></button>
         <button class="compat-opt" data-v="remux">
           <b>Only lossless conversion to MP4 <span style="color:var(--ink-3);font-weight:400">· remux only</span></b>
           <span>Move files to MP4 only when there's zero quality loss (a stream copy). Files with legacy codecs are left exactly as they are.</span></button>
@@ -8488,7 +8488,7 @@ function uRenderMode(){
     const dTitle = 'The only check that reads the media rather than the file’s headers, '
       + 'so it is off unless you ask. A bounded read can only find damage inside the window '
       + 'it read — a fault forty minutes in will not be seen by a twenty-second census. '
-      + 'Damage found by any other check escalates to a full count on its own. Changing this re-scans.';
+      + 'Damage found by any other check escalates to a full count on its own. Changing it after a scan asks you to scan again.';
     html += `<span class="u-seg-l" title="${uEsc(dTitle)}">Decode</span>`
       + `<span class="u-seg" id="u-deep" title="${uEsc(dTitle)}">`
       + [['0','Headers'],['20','+20s'],['-1','Whole file']].map(([v,l])=>

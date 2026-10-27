@@ -97,7 +97,9 @@ certainly memory bandwidth rather than arithmetic.
 
 Two consequences for the app:
 
-- the pixel-frame work model **under-predicts software 4K encoding by 2–3×**, and
+- the pixel-frame work model **under-predicts software 4K encoding by 2–3×**
+  (*current state, 2026-10-27:* still true; `encode_work` in `vtc/pipeline.py` has no
+  resolution correction), and
 - a benchmark cannot sample cheap 1080p files and extrapolate to a 4K library.
 
 There is also a reversal worth knowing: on 1080p, SVT-AV1 is the slowest path
@@ -125,9 +127,13 @@ A ten-second sample is not a measurement. It is worst on `libx265`
 frames before its rate control settles — and short clips read systematically
 **slow** (−4.9%), which is start-up cost being counted as throughput.
 
-**So the benchmark's floor is 30 seconds, and 60 is better.** An earlier idea —
-shortening 4K samples to keep the cost down — would have pushed exactly into the
-unreliable zone, and was abandoned on this evidence.
+**On this evidence a sample should be 30 seconds of 1080p, and 60 is better.**
+
+*Current state (2026-10-27):* `--benchmark-seconds` defaults to 30 (`vtc/cli.py`), and
+that budget is quoted at 1080p30. `sample_seconds()` (`vtc/bench.py`) shortens a
+bigger frame's slice to the same pixel-frame work, with a floor of 8 s
+(`_MIN_SAMPLE_SECONDS`): a 4K30 sample is about 8 s long, the region the table above
+puts at a median error of about 10.9%.
 
 ---
 

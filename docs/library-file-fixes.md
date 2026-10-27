@@ -1,19 +1,51 @@
 # Library file fixes — detection and repair reference for VTC Utilities
 
-This is a curated, provenance-tagged reference of the video-repair and
-faststart-remux logic already proven in four sibling tools, distilled so VTC's
-**Utilities** mode can build its backend from real commands rather than
-guesses. VTC's Utilities has two tools, both currently UI-only mocks:
+VTC's **Utilities** mode has two tools, both built: engine in `vtc/utilities.py`
+and `vtc/mp4index.py` (the sample-index rebuild), CLI flags `--faststart` /
+`--health` / `--fix` / `--deep`, GUI calls `Api.utility_scan` / `utility_fix` /
+`stop_utility`.
 
-1. **Faststart remux** — rewrite the `moov` atom to the front, optionally
-   changing container.
-2. **File-health scan → fix** — detect faults (chapters/markers past real
-   duration, NAL-unit errors / ffmpeg exit 69, container/index faults), remux
-   to repair, and re-encode at the file's existing bitrate/BPP only when a
-   remux cannot fix it.
+1. **Faststart remux** — move the index (`moov`, or MKV `Cues`) to the front,
+   optionally changing container.
+2. **File health** — detect faults (DRM, truncation, unreadable, sample-index
+   desync, chapters past the real end, decode errors) and repair what can be
+   repaired: remux, lossless index rebuild, and a re-encode at the file's own
+   bitrate as the last rung.
 
-Everything below is drawn from the actual code. Where behaviour is not
+§§0–4a and §5–6 are the reference the tools were built from: the logic proven in
+four sibling tools, with provenance. §4b is what VTC ships. Where behaviour is not
 established by the source, it says so.
+
+### What a fix does to the original
+
+**Every Utilities fix replaces the file in place. There is no archive copy, whatever
+the compression run's Destination setting says.** The fixed file is written to a
+hidden temp beside the source, `.{stem}.{tag}.part{ext}` (tag `faststart`, `reindex`
+or `repair`; `_temp_beside`, `vtc/utilities.py`), and renamed over it. When the
+extension changes (a container change, or a rebuild or re-encode that writes `.mp4`
+from an `.mkv`/`.avi`), the original is deleted (`path.unlink`). An index rebuild that
+recovers fewer frames than the file has (18,493 of 20,927 in the measured case below)
+still replaces the original. The GUI intro states this; the CLI `--fix` help does not.
+
+### What runs, CLI and GUI
+
+| | CLI | GUI |
+|---|---|---|
+| Scan | `--faststart` or `--health`; report only, nothing changed | Choosing a tool opens its settings and starts nothing; **Start scan** runs it; every setting is locked while it runs |
+| Decode census | Off; `--deep` adds a 20 s census to `--health` | *Decode*: Headers (default) · +20s · Whole file |
+| Apply | `--fix` | *After the scan*: **I'll choose** (select files, press the fix button) or **Fix every file** / **Repair every file** (all fixable files selected; you still press the button) |
+| Index rebuild and repair re-encode | Enabled by `--deep` together with `--fix` (`fix_health(…, allow_reencode=deep)`, `vtc/cli.py`) | **Deep repair** checkbox, off by default |
+| Changing decode depth after a scan | — | Results marked out of date ("Changed — scan again to apply"); the button reads **Scan again** |
+
+Without the rebuild/re-encode switch, `fix_health` applies only a remux and reports
+any other fault as "needs a re-encode, which was not enabled". The GUI fix pass
+re-scans each selected file at a 20 s census before fixing it.
+
+Utilities run ffmpeg through their own `_run` (`subprocess.run`, 3600 s timeout),
+writing beside the source on its own volume, not through the compression pipeline's
+local scratch, `_run_ffmpeg` or `vtc/netmove.py`. Stop takes effect between files. A
+repair re-encode that takes longer than an hour fails on the timeout and leaves the
+original in place.
 
 ## Provenance — the four repos
 
@@ -123,11 +155,14 @@ ffmpeg -i IN -map 0 -c copy -cues_to_front 1 OUT.mkv
 ```
 
 The output is walked again before it replaces the source, so a pass that silently
-fails to move `moov`/`Cues` is caught. The temp is a hidden, extension-less
-`.<name>.faststart.part` **beside** the source (same filesystem → atomic rename),
-deliberately outside the `*.mp4` scan glob so an in-flight temp is never picked up
-as another input; ffmpeg's exit status and non-empty output are verified before
-the `mv`.
+fails to move `moov`/`Cues` is caught. In the sibling script the temp is a hidden,
+extension-less `.<name>.faststart.part` **beside** the source (same filesystem →
+atomic rename), outside the `*.mp4` scan glob so an in-flight temp is never picked
+up as another input; ffmpeg's exit status and non-empty output are verified before
+the `mv`. VTC's temp keeps the extension, `.{stem}.faststart.part{ext}`, and is deleted
+on any failure. The folder walk (`iter_scan_entries`, `vtc/pipeline.py`) skips only
+`._` files, so a temp left behind by a crash or kill matches the video extensions and
+is picked up by the next scan.
 
 ### 1b. NAL-unit errors / desynchronised sample index
 *Provenance: `mp4-repair/repair_mp4.py`, `repair-guide.html`; error strings also matched by `fix_stash_video_errors.sh`.*
@@ -272,9 +307,13 @@ Files that fail even this are offered for deletion.
 
 > This is the "re-encode at the file's existing bitrate/BPP" fallback the brief
 > asks for — **capped-CRF at the source bitrate**, so the output cannot exceed
-> the input's rate. It matches VTC's own capped-CRF quality path (see
-> `docs/quality-model.md`: `-crf 20/21 -maxrate <target> -bufsize`), differing
-> only in that here the target is *the source's own bitrate* rather than a tier.
+> the input's rate. VTC's compression path is also capped CRF, at a per-tier CRF
+> band (`_SHRINK_BANDS`, `vtc/encode.py`: x264 21 → 14, x265 24 → 16, SVT-AV1
+> 32 → 19 from OK to INSANE) with `-maxrate` = `-bufsize` = the tier target. VTC's
+> repair re-encode (`repair_reencode`, `vtc/utilities.py`) uses this command's
+> shape, not the tier bands: libx264 CRF 18, `-maxrate` = the source's container
+> bitrate (else the video stream's, else 8000 kbps; never below 500), `-bufsize`
+> 2× that, audio copied, else AAC 384 kbps, written as `.mp4`.
 
 ### 1e. Codec incompatible with MP4 (needs transcode to remux)
 *Provenance: `everything_2_faststart_mp4.sh` — `needs_transcode_video()`.*
@@ -298,10 +337,10 @@ is handled by a two-stage fallback: try `-c copy`; if that fails, retry with
 `-c:v copy -c:a aac -b:a 384k`, logged as an `AUDIO` problem.
 
 ### 1f. Chapters / markers beyond real duration
-**No existing tool on this machine detects or fixes this** — it is named in
-VTC's Utilities spec but is **not implemented** in any of the four repos.
-Provenance: absence confirmed by reading all four. VTC will have to build it.
-The mechanical shape (not from source, offered as guidance): read chapter
+**None of the four sibling repos detects or fixes this** (absence confirmed by
+reading all four). VTC implements it as `chapters_past_duration`
+(`vtc/utilities.py`): chapter times against the real duration with 1 s slack,
+fixed by a remux. The shape it was built from (not from source): read chapter
 markers via `ffprobe -show_chapters -of json`, read true media duration via
 `ffprobe -show_format`/`-show_streams`, flag any chapter `start_time`/`end_time`
 past the stream duration, and drop or clamp them with a metadata remux
@@ -358,7 +397,9 @@ main efficiency gotcha worth carrying into VTC.
   non-empty output + re-check faststart before the atomic `mv`.
 - **Local temp then move.** All work happens in `/tmp/mp4work`, then `mv -f` to
   destination — built so network drives see one sequential write, not partial
-  writes. VTC already has this concern solved in `vtc/netmove.py`.
+  writes. VTC's compression pipeline does the same (local scratch, then
+  `vtc/netmove.py`); VTC's Utilities do not: they write the temp beside the source,
+  on its own volume (see *What runs, CLI and GUI* at the top).
 - **Subtitle sidecars.** Text subtitle tracks (subrip/ass/ssa/webvtt/mov_text/
   text) are exported to `NAME.subNN.<lang>.srt` next to the output; image subs
   are left in place. VTC's `resolve_container`/`_select_subs` already covers
@@ -410,8 +451,10 @@ python3 repair_mp4.py INPUT.mp4 --dry-run       # diagnose only, writes nothing
 python3 repair_mp4.py INPUT.mp4 --keep-audio-gap
 ```
 
-Never modifies the input; refuses to write over it; writes nothing if the file
-is healthy; ends with a decode pass and prints the residual error count.
+The sibling script never modifies the input; refuses to write over it; writes
+nothing if the file is healthy; ends with a decode pass and prints the residual
+error count. VTC's rebuild (`rebuild_index`, `vtc/utilities.py`) replaces the
+input in place (see *What a fix does to the original* at the top).
 
 **Dependencies:** Python 3 **stdlib only** (`argparse, json, mmap, os, struct,
 subprocess, sys, tempfile`) plus `ffmpeg`/`ffprobe` on PATH. No third-party
@@ -475,7 +518,7 @@ by per-stream MD5 on a real 1,133 MB, 32-track episode.
 | Truncated container | Last top-level box ends past EOF | **None** — a half-downloaded file is gone, not broken |
 | Unreadable | Probe fails (DRM and truncation are checked first, so they answer instead) | None |
 | **Index desynchronised from the media** | `chain_ok` over every sample — 4-byte headers only, never the payload | The ladder below |
-| Bitstream damage / NAL errors | Decode census — bounded by default, **full once anything is found** | The ladder below |
+| Bitstream damage / NAL errors | Decode census — off by default, a bounded window (20 s) or the whole file when chosen, **full once anything is found** | The ladder below |
 
 The index check is a **default**, not a `--deep` extra, because it is both cheap and
 the one that catches what sampling cannot. Measured on a real 1.67 GB, 11:38 file
@@ -500,14 +543,23 @@ So an index fault goes straight to the rebuild; everything else starts with a re
 
 ### The rungs — least destructive first
 
+The order depends on the fault (`fix_health`, `vtc/utilities.py`):
+
+- **Index fault:** rebuild → remux (index check skipped, the rebuild has just run)
+  → re-encode.
+- **Any other fault that needs more than a remux:** remux → rebuild → re-encode.
+- **A fault whose remedy is a remux** (chapters past the end): remux only.
+
 1. **Remux** — seconds, lossless. Tried even when the symptom looks deeper, because
    a container-level fault often presents as a decode error.
 2. **Sample-index rebuild** (`vtc/mp4index.py`) — still **no re-encode**: the payload
    is intact and self-describing, so only the container's map to it is rewritten.
-   Minutes and no quality, against an hour and a generation. Opt-in with the
-   re-encode option, and it runs *before* any re-encode is considered.
+   Minutes and no quality, against an hour and a generation. Opt-in with the same
+   switch as the re-encode (`--deep` with `--fix`; GUI **Deep repair**), and it runs
+   *before* any re-encode is considered.
 3. **Re-encode** — last, because it is the only rung that spends quality. Capped-CRF
-   at **the file's own bitrate**, so a repair never doubles as a shrink.
+   at **the file's own bitrate**, so a repair never doubles as a shrink (settings in
+   §1d).
 
 **A rebuild beats a re-encode even when it is imperfect**, and that is not a
 compromise: *a re-encode does not repair damaged frames*. It encodes whatever the
@@ -648,23 +700,43 @@ fails to move the index is caught instead of shipped.
 
 | Fault | Detection | Remedy |
 |---|---|---|
+| DRM / encrypted | `pssh`/`sinf`/`senc`/`encv`/`enca` inside `moov`; terminal, stops the scan | **none** |
+| truncated container | last top-level box ends past EOF; terminal, stops the scan | **none** — a half-downloaded file is gone, not broken |
+| unreadable | probe fails (DRM and truncation are checked first, so "300 MB short" beats "unreadable") | none |
+| sample index desynchronised from the media | `chain_ok` over every sample, headers only | the ladder: rebuild first |
 | chapters past the real end | `-show_chapters` vs duration, 1s slack so rounding is not "damage" | remux |
-| truncated container | last top-level box ends past EOF | **none** — a half-downloaded file is gone, not broken |
-| unreadable | probe fails (structural check still runs first, so "300 MB short" beats "unreadable") | none |
-| bitstream damage | decode census, bounded window | re-encode, opt-in |
+| bitstream damage | decode census: off by default, 20 s or whole file when chosen; full count once anything is found | the ladder: remux first |
+
+The faststart scan adds two more: index after the media (remedy: remux), and, for a
+non-MP4 file, a codec that cannot go into MP4 (reported so the *To MP4* option is
+refused up front).
 
 The decode census is the only check that reads the media rather than the headers,
 so it is **off by default** and bounded when on — and a bounded read can only find
 damage inside the window it read, which is stated rather than hidden.
 
-**The repair ladder never escalates on its own**: remux first (seconds, lossless),
-and a re-encode only if explicitly enabled — capped-CRF at *the file's own bitrate*,
-so a repair never doubles as a shrink. A fault with no automatic remedy says so
-instead of burning an hour proving it.
+**The repair ladder runs past a remux only when the switch is on** (`--deep` with
+`--fix` in the CLI; **Deep repair** in the GUI). With it on, the ladder runs to the
+end without asking: rebuild, remux, then a re-encode at *the file's own bitrate*, so
+a repair never doubles as a shrink. With it off, a fault that needs more than a remux
+is reported as "needs a re-encode, which was not enabled". A fault with no automatic
+remedy says so instead of burning an hour proving it.
 
 ---
 
-## 5. Mapping onto VTC's Utilities
+## 5. Mapping the sibling tools onto VTC's Utilities
+
+The build plan the Utilities were made from. Status as of 2026-10-27:
+
+| Planned | Status |
+|---|---|
+| Atom-walk faststart detection, MKV Cues walk | Built (`is_faststart`, `vtc/utilities.py`) |
+| Report-first scan across a library | Built (scan, then fix) |
+| Chapters past duration | Built (`chapters_past_duration`) |
+| `repair_mp4.py` index rebuild as a module | Built as `vtc/mp4index.py` |
+| Run through `_run_ffmpeg` and `vtc/netmove.py` | Not done: own `_run` (`subprocess.run`, 3600 s timeout), temp beside the source |
+| Reuse `resolve_container` / `_select_subs` | Not done: the remux maps streams itself |
+| HEVC / VFR index repair | Not done: refused, as in `repair_mp4.py` |
 
 ### Tool 1 — Faststart remux
 **Best basis: `everything_2_faststart_mp4.sh`.**
@@ -672,7 +744,7 @@ instead of burning an hour proving it.
 - Remux: `ffmpeg -i IN -map 0:v -map 0:a? -map 0:s? -c copy -movflags +faststart OUT`.
 - Container-change variants and the codec-incompatibility fallbacks (§1e, §2)
   give VTC the "optionally changing container" half for free.
-- **Gaps VTC fills:** wire it through `vtc/encode.py`'s existing `_run_ffmpeg`
+- **Planned** (status in the table above): wire it through `vtc/encode.py`'s existing `_run_ffmpeg`
   (abortable Popen, progress) and `vtc/netmove.py` (safe network move) instead
   of the bash temp/mv machinery; reuse VTC's subtitle/container logic
   (`resolve_container`, `_select_subs`) rather than the script's sidecar loop.
@@ -698,7 +770,7 @@ A three-rung ladder, each rung from a different repo:
 lossless repair → `repair_mp4.py` (index) and `everything_2_faststart_mp4.sh`
 (faststart/container); re-encode fallback → `fix_stash_video_errors.sh`.
 
-**Gaps VTC must fill:**
+**Gaps identified at planning** (status in the table above):
 - **Scan-only vs scan-&-fix modes.** Only `repair_mp4.py --dry-run` has a true
   scan-only mode. VTC's health scan needs a report-first pass across a whole
   library (the bash tools are either fix-in-place or log-driven).
@@ -718,7 +790,7 @@ lossless repair → `repair_mp4.py` (index) and `everything_2_faststart_mp4.sh`
 
 | Repo | Language / deps | Drop-in for VTC (Python)? |
 |---|---|---|
-| `repair_mp4.py` | Python 3, **stdlib only** + ffmpeg/ffprobe | **Yes, nearly drop-in.** Import as a module under `vtc/` (e.g. `vtc/repair.py`); replace its `subprocess.run` calls with VTC's `_run_ffmpeg` and add `NO_WINDOW`/`TEXT_UTF8` from `vtc/winproc.py` for Windows parity (see how `vtc/ffprobe.py` already does this). Replace `die()`/`sys.exit` with exceptions so it never kills the app. |
+| `repair_mp4.py` | Python 3, **stdlib only** + ffmpeg/ffprobe | **Yes, nearly drop-in** — imported as `vtc/mp4index.py`. As shipped: `die()` raises an exception instead of exiting, and its `subprocess.run` calls carry `NO_WINDOW`/`TEXT_UTF8` from `vtc/winproc.py`; they do not go through `_run_ffmpeg`. |
 | `everything_2_faststart_mp4.sh` | Bash + inline `python3` | **Adapt, don't port line-for-line.** The *logic* (faststart detection, remux command ladder, codec-incompatibility table, empty-output guard) transfers cleanly to `vtc/encode.py`; the bash orchestration (xargs `-P`, `/tmp` temp, `mv`, interactive prompts, `find` pruning) is replaced by VTC's pipeline/netmove. `is_faststart` becomes a small Python function. |
 | `fix_stash_video_errors.sh` | Bash + inline `python3` | **Reuse the signatures, drop the shell.** The error-classification table (§4) and the capped-CRF re-encode command port directly; the Stash-log front-end is not wanted. |
 | `partyviz/` | Python (OpenCV/MediaPipe) | **Not applicable** — unrelated to video-file repair. |

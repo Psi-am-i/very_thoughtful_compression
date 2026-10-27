@@ -2,6 +2,7 @@
 
 > Every user-facing string in the app, grouped by screen. **Edit the text here and send it back** — I'll apply the changes.
 > Keep the `code` anchors (e.g. `q:codec`, `codec.1`) so edits map to the exact spot. Lines starting `—` are notes to me, not app text.
+> Strings marked **⚠ engine** differ from what `vtc/vtc_app_v3.html` shows today: the deck carries the wording that matches the engine, and the app text needs the change.
 
 ---
 
@@ -10,11 +11,13 @@
 - Wordmark: **Compression**
 - Button: **Choose media folder**
 - Recent list header: **Recent**  — _(real app: goes straight to the folder picker)_
-- Tagline: **Everything you didn't know you needed**
+- Motto: **sine cogitatione nulla elegantia**
 
 ## 2 · Header bar (always visible)
-- Left / encoder readout: **Encoder** · e.g. `ffmpeg 7.1 · VideoToolbox ready`  — _(auto-filled at runtime)_
+- Mode switch: **Compression** · **Utilities** · **Folder Actions** _soon_ (tooltip: Designed, not yet working — the screens are here to look at, but nothing runs yet.)
+- Encoder readout: **Encoders** · e.g. `Soft ffmpeg · Hard detecting…`  — _(auto-filled at runtime)_
 - Source control label: **SOURCE** · then the chosen folder path
+- Step bar: one block per question — **CODEC · QUALITY · FRAME SIZE · SAVING · ENCODER · DESTINATION · IGNORE** — each showing its answer once set
 
 ## 3 · The questions (left panel — one per step)
 
@@ -27,165 +30,243 @@
     - Description: The universal baseline — direct-plays on virtually anything since 2003 — but about twice the size for the same quality as H.265/AV1, and increasingly wasteful above 1080p. Choose it for maximum compatibility, or for great performance on old devices.
   - `codec.1` **H.265 / HEVC**
     - Tag: Efficiency · suggested
-    - Description: A truly modern codec with wide — not universal — support. Same quality as H.264 in roughly 45–60% of the space — a 40% saving at 1080p, 50% at 4K, 55% above that; the advantage grows with resolution. Plays on most devices since 2015 — Apple, recent TVs, Plex, VLC, Infuse. The big exceptions are some smart TVs and the Firefox browser. For most this is a good middle ground - unless you have a specific reason not to, like running a media server and wanting the video to play as widely as possible. 
+    - Description **⚠ engine**: A modern codec with wide — not universal — support. In software it gets the same quality as H.264 in 60% of the space at 1080p, 50% at 4K and 45% above (a 40 / 50 / 55% saving); the hardware encoder is given more bits for the same picture, 80% of H.264's at 1080p, 67% at 4K, 60% above. Plays on most devices since 2015 — Apple, recent TVs, Plex, VLC, Infuse. The big exceptions are some SmartTVs and Firefox Browser. Unless you need the widest compatibility, choose this.
+    - — App today: "using only 40–55% of the space … you'll save ~60% at 4K and above". Software factors are 0.60 / 0.50 / 0.45 (`model.py` HEVC_FACTOR_*); hardware is ×0.80/0.60 (`HW_HEVC_SCALE`).
   - `codec.2` **AV1**
-    - Tag: Next-gen
-    - Description: Likely the future — royalty-free, backed by the Alliance for Open Media (Apple, Google, Microsoft, Netflix), and targeted here about 25% under H.265 at the same quality. There is no hardware AV1 encoder on any Mac, so it is made in software: slower than software H.265 at 1080p (1.6× realtime against 2.6×), faster at 4K. Hardware decoders are only starting to roll out — Apple plays it from the M3 on — and a five-year-old TV probably won't play it at all. Genuinely good; genuinely early.
+    - Tag: Most efficient · least compatible
+    - Description: built from three sentences, rewritten per machine:
+      - `AV1_GAIN`: The most efficient of the three — about 25% smaller than H.265 at the same quality, and the tier targets already reflect that.
+      - `AV1_PLAY`: The cost is playback, not the file: decoding needs an M3 Mac, RTX 30-series, Intel 11th-gen, AMD RDNA2 or a 2023 TV — or newer. Older kit transcodes on the server or refuses it.
+      - `AV1_SOFT`: And no Mac encodes AV1 in hardware: it runs in software, far slower than hardware H.265.
+    - — "25% smaller than H.265" holds against software H.265 (AV1 0.45 vs 0.60 at 1080p). Against hardware H.265 (0.80) the AV1 target is 44% smaller.
   - `codec.3` **H.266 / VVC** _(coming soon)_
     - Tag: Bleeding-edge · coming later
     - Description: In objective tests VVC is slightly more efficient than AV1 at high resolutions (4K/UHD), but AV1 has a big head start on support and tooling — and almost no consumer devices decode VVC yet.
 
 ### 3.2 QUALITY  `q:quality`
 - **Title:** What quality are you looking for?
-- **Subtitle:** Quality is part objective — how much information is in each frame (bits per pixel per frame) — and part subjective: what you think that looks like. Our baseline is the perceptual quality of a Netflix TV show. We call that quality Excellent and that is what you will get (assuming your source is that good or better). Resolution doesn't matter: we set the right bits per pixel per frame, which decides the bitrate for any resolution + quality automatically.
+- **Subtitle:** Quality is part objective — how much information is in each frame, measured as Bits per Pixel, per Frame (BPP) — and part subjective: what you think that looks like. Our baseline is the perceptual quality of a Netflix TV show. We call that quality Excellent and that is what you will get (assuming your source is that good or better). Resolution doesn't matter: BPP is a density, so it sets the right bitrate for any resolution + frame rate automatically. Note: a source already at or below a tier's BPP is already efficient, so it will barely shrink (or be left alone) when using the same codec.
+- — Tags and recaps are generated by `applyTierTags`: the quality number is the tier's H.264 bpp × 1000, rounded (OK 96 · Good 129 · Excellent 169 · Stellar 209 · Insane 249 at the shipped defaults; a retuned tier shows its own number).
 - **Options:**
   - `quality.0` **OK**
-    - Tag: 0.096 bpp · 4.8 Mbps at 1080p24
-    - Recap label (Start modal): OK · 0.096 bpp
+    - Tag: Quality 96
+    - Recap label (Start modal): OK · quality 96
     - Description: Uses little space. Fine for phones, tablets and older or low-quality material. On a big 1080p TV you will see it soften.
   - `quality.1` **GOOD**
-    - Tag: 0.129 bpp · 6.4 Mbps at 1080p24
-    - Recap label (Start modal): Good · 0.129 bpp
+    - Tag: Quality 129
+    - Recap label (Start modal): Good · quality 129
     - Description: Solid streaming quality — what most websites deliver, and a little under Netflix and Amazon. On a laptop or smaller TV it is usually more than enough.
   - `quality.2` **EXCELLENT**
-    - Tag: 0.169 bpp · 8.4 Mbps at 1080p24 · default
-    - Recap label (Start modal): Excellent · 0.169 bpp
-    - Description: Matches Netflix's top streaming quality. They reach it at about 5.8 Mbps using per-shot encoding you do not have, so we deliberately spend well over that — roughly half as much again — to land in the same place. For almost every library, this is the answer. For excellent sources you want to maintain — or if you use a projector — consider Stellar.
+    - Tag: Quality 169 · default
+    - Recap label (Start modal): Excellent · quality 169
+    - Description: Matches Netflix's top streaming quality. They reach it at about 5.8 Mbps using per-shot encoding you do not have, so this tier deliberately spends well over that — roughly half as much again — to land in the same place. For almost every library, this is the answer. For truly excellent sources you want to maintain — or if you use a projector — consider Stellar.
   - `quality.3` **STELLAR**
-    - Tag: 0.209 bpp · 10.4 Mbps at 1080p24
-    - Recap label (Start modal): Stellar · 0.209 bpp
+    - Tag: Quality 209
+    - Recap label (Start modal): Stellar · quality 209
     - Description: If your source is great, this beats streaming from the big players — heading into Blu-ray territory. For high-quality films, grainy or high-motion footage, or a projector, choose this.
   - `quality.4` **INSANE**
-    - Tag: 0.249 bpp · 12.4 Mbps at 1080p24
-    - Recap label (Start modal): Insane · 0.249 bpp
+    - Tag: Quality 249
+    - Recap label (Start modal): Insane · quality 249
     - Description: Near-transparent from the original on most devices. Past this you may as well keep the original or use a lossless format — archival means lossless, not more bits.
 
-### 3.3 SAVING  `q:saving`
+### 3.3 FRAME SIZE  `q:resize`
+- **Title:** What display size should the library be?
+- **Subtitle:** Would you like to standardise your library to a specific display size? Most libraries should leave alone — the codec + quality already do the work — but if the output is for a phone or small screen, the extra pixels are just weight and you'll save a lot of space at identical quality. Any source smaller than your cap is left untouched. The cap is measured the way "1080p" always is — the shorter side of the frame — and the aspect ratio is always kept. For anything landscape, which is every film and episode, that is simply the rows of pixels; a portrait clip shot on a phone is capped across its width instead, so 1080p means the same thing whichever way up the video is.
+- — "left untouched" means not rescaled: a smaller source is still re-encoded if it is over its tier target. The cap never applies to a remux (a stream copy, `encode.py` `build_video_args`), so an H.265/AV1/VP9 source keeps its size unless Settings → Re-encode bloated modern files is on and the file qualifies.
+- **Options:**
+  - `resize.0` **Leave alone**
+    - Tag: Default · no rescale
+    - Recap label (Start modal): Keep each file's own resolution
+    - Description: Every file keeps its native resolution. The frame is left to the codec and quality tier — which is the right call for almost every library, because bits-per-pixel already sizes the bitrate to the resolution. Choose a cap below only when you specifically want fewer pixels.
+  - `resize.1` **4K · 2160p**
+    - Tag: Cap at UHD
+    - Recap label (Start modal): Cap the height at 2160p
+    - Description: Nothing shorter than 2160 rows is touched; a taller source (an 8K master, say) comes down to 2160 rows, keeping its aspect ratio. Rarely needed, but it stops an oversized master from riding through at full weight.
+  - `resize.2` **1440p**
+    - Tag: Cap at QHD
+    - Recap label (Start modal): Cap the height at 1440p
+    - Description: A middle rung — sharper than 1080p, far lighter than 4K. Good for a desktop or a smaller high-DPI screen where 2160 rows are more than the panel can show anyway.
+  - `resize.3` **1080p**
+    - Tag: Cap at Full HD
+    - Recap label (Start modal): Cap the height at 1080p
+    - Description: The workhorse cap. A 4K library bound for 1080p TVs loses rows no screen was going to show and gets much smaller and faster for it. Anything already 1080 rows or shorter is untouched.
+  - `resize.4` **720p**
+    - Tag: Cap at HD
+    - Recap label (Start modal): Cap the height at 720p
+    - Description: Aggressive. Sensible for phones, tablets, or a bandwidth-tight remote library. On a big TV you will see the softness, so choose it knowing the trade.
+  - `resize.5` **Custom height**
+    - Tag: Set your own vertical size
+    - Recap label (Start modal): Cap the height at a size you set
+    - Description **⚠ engine**: Set the maximum size in pixels, measured on the shorter side of the frame the way 1080p and 720p are: the rows for a landscape video, the width for a portrait one. The aspect ratio is kept and nothing is upscaled. Accepts 120–8192.
+    - — App today: "It is always the vertical resolution that is measured", which contradicts the subtitle above (`model.py` `capped_dims` caps the short edge; bounds `webapp.py` `_RESIZE_MIN/_MAX`).
+
+### 3.4 SAVING  `q:saving`
 - **Title:** How much smaller must a file get to be worth it?
-- **Subtitle:** Your call — the tool has no view on it. We predict the file size of each file according to your quality and codec choice BEFORE encoding starts. A file that won't clear your savings expectation is skipped rather than discovered an hour later. We also check the final file to ensure original files are only replaced if it's worth it. If we are just doing a lossless conversion, those files will always be the same size. 
+- **Subtitle ⚠ engine:** Your call — the tool has no view on it. We predict the file size of each file according to your quality and codec choice BEFORE encoding starts. A file that won't clear your savings expectation is skipped rather than discovered an hour later. We also check the final file to ensure original files are only replaced if it's worth it, allowing it the same margin as the Re-encode tolerance in Settings (10% by default): at a 25% bar and the default tolerance, a file that comes out 22.5% smaller is kept. If we are just doing a lossless conversion, those files will always be the same size.
+- — App today says "the same 10% margin the prediction is given". The margin is `tier_over_tolerance − 1` (`config.py` `keep_ratio`), i.e. Settings → Re-encode tolerance; at a 20% tolerance a 25% bar keeps 20%.
 - **Options:**
   - `saving.0` **15%**
     - Tag: Trim the obvious fat
     - Recap label (Start modal): Must be 15% smaller — or else keep the original
-    - Description: The sensible pick if you chose H.264, where a re-encode only shaves headroom off a file rather than changing how it compresses — 15% is a real win there. Expect a lot of files to qualify.
+    - Description: The sensible pick if you chose H.264, where a re-encode is intended to shave headroom off a file rather than changing how it compresses — 15% is a real win applied across a library. Expect a lot of files to qualify.
   - `saving.1` **25%**
     - Tag: The healthy-encode bar
     - Recap label (Start modal): Must be 25% smaller — or else keep the original
-    - Description: The sensible pick if you chose H.265 or AV1: a re-encode genuinely worth doing normally clears this comfortably, so anything predicting under 25% was already pretty efficient — and re-encoding it spends a generation of quality for almost nothing.
+    - Description: The sensible pick if you chose H.265 or AV1: a healthy re-encode there saves 35–50%, so anything predicting under 25% was already pretty efficient — and re-encoding it spends a generation of quality for almost nothing.
+    - — "35–50%" has no measurement behind it in the repo. On the default hardware path the 1080p H.265 target is 0.80 × the H.264 one.
   - `saving.2` **40%**
     - Tag: Only the truly bloated
     - Recap label (Start modal): Must be 40% smaller — or else keep the original
     - Description: Strict. Touches only the worst offenders — the 20 GB rips with generous headroom. Most of the library goes untouched, which may be exactly what you want.
-
-### 3.4 COMPATIBILITY  `q:compat`
-- **Title:** What about files that aren't MP4?
-- **Subtitle:** Two separate behaviours, both opt-in. Neither is a quality decision — they are about whether the file plays.
-- **Options:**
-  - `compat.0` **Remux + transcode**
-    - Tag: Both · default
-    - Recap label (Start modal): Remux to MP4, and transcode legacy codecs
-    - Description: MP4-friendly codecs sitting in other containers get losslessly rehomed into MP4 — a stream copy, no re-encode, seconds not hours, and it fixes faststart on the way through. Legacy codecs from old files that MP4 cannot hold (MPEG-2, VC-1, Xvid, WMV) get re-encoded at maximum fidelity, capped at the source's own bitrate rather than at your tier target — fidelity first, because the point is to rescue the file, not to shrink it.
-  - `compat.1` **Remux only**
-    - Tag: No re-encoding
-    - Recap label (Start modal): Remux to MP4 · leave legacy codecs alone
-    - Description: Rehome what can be rehomed for free. Leave legacy codecs exactly where they are — bigger and older, but untouched.
-  - `compat.2` **Neither**
-    - Tag: Leave containers alone
-    - Recap label (Start modal): Leave every container as it is
-    - Description: Non-MP4 files stay as they are. Nothing gets rewrapped. Only the shrink logic runs on MP4 files.
+  - `saving.3` **Custom**
+    - Tag: Set your own bar
+    - Recap label (Start modal): Must be smaller by a percentage you set — or else keep the original
+    - Description **⚠ engine**: Any bar from 1% to 90%. The same rules apply as for the presets: a file predicted to fall short is skipped before encoding, and the finished file is checked against the bar less the Re-encode tolerance (10% by default).
+    - — An empty or zero box runs at 25% (`webapp.py` `_min_saving`). App today says "less the 10% margin", and the live hint hardcodes ×0.9.
 
 ### 3.5 ENCODER  `q:encoder`
 - **Title:** Hardware or software encoder?
-- **Subtitle:** A working {something-encoder} encoder was detected on this machine, so you get the choice. Without one, this question doesn't appear.
+- **Subtitle:** A working VideoToolbox encoder was detected on this machine, so you get the choice. Without one, this question doesn't appear.
 - **Options:**
   - `encoder.0` **Hardware**
-    - Tag: {hardware-encoder} · default
-    - Description: Many times faster, using a fixed-function block on the chip. It targets an average bitrate rather than a quality level, so here the tier target IS the quality knob — which is exactly why the bpp calibration matters most on this path. Slightly blunter than software at the same target; the difference is small and the time saved is not.
+    - Tag: VideoToolbox · default
+    - Description **⚠ engine**: Many times faster, using a fixed-function block on the chip. It targets an average bitrate rather than a quality level, so here the tier target IS the quality knob — which is exactly why the bpp calibration matters most on this path. Hardware H.265 needs more bits than software for the same picture, so it is given 1.33× the software H.265 target; the files come out somewhat larger and the time saved is huge.
+    - — App today: "Slightly blunter than software at the same target; the size difference is small to moderate". Hardware H.265 no longer gets the same target (`model.py` `HW_HEVC_SCALE` = 0.80/0.60).
   - `encoder.1` **Software**
-    - Tag: {something-encoder} / {something-encoder}
+    - Tag: libx265 / libx264
     - Description: Capped CRF at each tier's own measured band — x265 crf 24 at OK down to 16 at Insane, x264 21 down to 14 — preset medium. CRF is a constant-quality target and the tier bitrate becomes a ceiling on peaks via maxrate and bufsize — quality first, with the target as a limit rather than a goal. Better per bit. Considerably slower. Correct if time is genuinely no object.
 
 ### 3.6 DESTINATION  `q:dest`
 - **Title:** What happens to the originals?
-- **Subtitle:** The last decision, and the only irreversible one. Verification runs first regardless — a source is never replaced unless the new file exists, is non-empty, and is meaningfully smaller.
+- **Subtitle:** The last decision, and the only irreversible one. Verification runs first regardless — a source is never replaced unless the new file exists, is the right play length, probes successfully as valid and is meaningfully smaller.
+- — "Right play length" is at least 95% of the source's duration (`pipeline.py`). "Meaningfully smaller" applies to a shrink (the saving bar less the Re-encode tolerance); a legacy conversion only has to be no more than 0.5% larger, and a remux has no size check.
 - **Options:**
-  - `dest.0` **Replace · archive**
-    - Tag: Keeps libraries tidy · default
-    - Recap label (Start modal): Replace in place · originals archived
-    - Description: The new file takes the original's exact name and location, so Plex and Jellyfin libraries don't notice a thing. Each original is moved to an archive folder (at the source root by default, or one you choose) — you decide if and when to trash originals.
-  - `dest.1` **Replace · delete**
-    - Tag: Most space, no undo
-    - Recap label (Start modal): Replace in place · originals deleted
-    - Description: The new file takes the original's name and location; the original is deleted once verification passes. Maximum space saved immediately, no undo. The run report still tells you exactly what happened to every file.
-  - `dest.2` **New folder**
-    - Tag: Non-destructive
+  - `dest.0` **Replace · archive original**
+    - Tag: Original kept, moved aside · default
+    - Recap label (Start modal): Replace in place · original archived
+    - Description: The new file takes the original's exact name and location, so Plex and Jellyfin libraries don't notice a thing. The original is not lost — it is moved to an archive folder (an "originals" folder at the source root by default; set another location under Settings → Destination). You decide if and when to clear the archive.
+  - `dest.1` **Replace · delete original**
+    - Tag: Most space · no undo
+    - Recap label (Start modal): Replace in place · original deleted
+    - Description: The new file takes the original's name and location; the original is deleted once the new file verifies. Maximum space saved immediately, and the only option with no undo. The run report still names exactly what happened to every file.
+  - `dest.2` **New folder · keep original**
+    - Tag: Originals untouched
     - Recap label (Start modal): New files to a folder · originals untouched
-    - Description: New files are written to a folder you choose — flat, or mirroring the source tree. Nothing is removed or moved: your originals stay exactly where they are. Uses the most disk during the run, and lets you A/B at leisure.
+    - Description: New files are written to a folder you choose; your originals stay exactly where they are, untouched. Pick the target folder and whether to mirror the source subfolder tree or write everything flat in the controls just below. Uses the most disk during the run, and lets you A/B at leisure.
 
+### 3.7 IGNORE  `q:ignore`  _(a readout, not a choice)_
+- **Title:** Files being ignored
+- **Subtitle ⚠ label:** The following files will be ignored as per "Settings → Ignore rules" and are applied to every run.
+- **Option:** `ignore.0` **These will be skipped**
+  - Tag: Read live from Settings → Ignore rules
+  - Recap label (Start modal): Ignore rules acknowledged
+  - Description: This is a readout, not a control — it shows the ignore rules exactly as they are configured in Settings → Ignore rules, so the walkthrough never hides what it is quietly leaving out. The estimate on the right already reflects these skips. Use "Change ignore settings" to edit the rules.
+- — App today says "Settings → Ignore files" in all three strings; the Settings section is labelled **Ignore rules**.
+
+### Shared question controls
 - **Meter labels (below the options):** Space · Compat · Stream · Speed
 - Commit button: **Confirm** (becomes **Update** when changing a set answer) · hint **Nothing armed** / **Armed: X**
 
+### 3.8 Non-MP4 files  `#compat-sheet`  _(asked after the scan, only when the library has non-MP4 files; also Settings → Format & container)_
+- Eyebrow: **Before we start**
+- Title: **Your library has files that aren't MP4**
+- Lede: Some files in this library aren't MP4.
+- Body: We recommend the MP4 container — it's compatible with almost any device. Containers like MKV can hold more audio and subtitle tracks than MP4, but most people don't need that and they're not as widely compatible. You can change this any time in Settings.
+- **Options:**
+  - `format.convert` **Convert all to MP4** · remux + convert legacy
+    - Description **⚠ engine**: Usually lossless and quick — seconds, not hours. Old legacy codecs (MPEG-2, VC-1, WMV) are re-encoded at 85% of their original bitrate in a modern codec, so any quality change is almost imperceptible.
+    - — App today: "at close to their original bitrate". The target is 0.85 × the source's video bitrate (`pipeline.py` `decide`, LEGACY branch).
+  - `format.remux` **Only lossless conversion to MP4** · remux only
+    - Description: Move files to MP4 only when there's zero quality loss (a stream copy). Files with legacy codecs are left exactly as they are.
+  - `format.shrink_keep` **Shrink, but keep the original format**
+    - Description: Apply the normal quality shrink to non-MP4 files but keep their container (an over-large MKV stays an MKV). Nothing is converted to MP4.
+  - `format.leave` **Leave them all alone**
+    - Description: Non-MP4 files are untouched. We only look at your MP4 files.
+- Button: **Continue**
+
 ## 4 · Right rail (config + estimate)
-- Header: **Settled** · `N / 6`
-- Before/after: **Now** (TB, file count) → **Projected** (TB, `−X% · Y TB back`)
+- Before/after: **Now** (TB, file count) → **Projected** (TB, `−X% · Y TB back`; `pick a codec` before one is chosen)
 - Under estimate: **Nothing is written until you press Start.** / **N re-encoded · M already at tier, left alone. Modelled/Measured.**
-- Run button: **Start** (or **Start · N of 6 set** until complete)
+- Run button: **Start** (or **Start · N of 7 set** until every question is answered)
 
 ## 5 · Start modal (the finished configuration)
 - Eyebrow: **Your configuration · ready to run**
 - Title: **Run these settings on `<folder>`?**
-- Hint: **Click any setting above to change it. Nothing is written until you press Start.**
-- Summary tiles: **Source** · **Projected** · **Originals**
-- Warning (delete): **Originals are deleted** after each file verifies — the new file must exist, be non-empty, and be smaller. A file that fails verification keeps its original. There is no undo.
-- Warning (archive): Originals move to an archive folder beside the output. Nothing is deleted; you can clear the archive yourself once you have watched a few.
+- Summary tiles: **Selected** · **Projected** · **Recovered**
+- Settings list header: **Settings · tap any to change it** — one row per question with its recap and **change**
+- Footer: **Nothing is written until you press Start.**
+- Warning (delete): **Originals are deleted** after each file verifies — the new file must probe as a valid video of the full length and clear the saving check. A file that fails verification keeps its original. There is no undo.
+- Warning (archive): Originals move to an "originals" folder at the top of the source folder (or: the archive folder set in Settings → Destination). Nothing is deleted; you can clear the archive yourself once you have watched a few.
 - Warning (keep both): Both copies are kept. This uses more disk, not less, until you remove the originals yourself.
+- Software exceptions: **Are some files more important?** · Select exceptions that will use the software encoder. (higher quality per bit but much slower) · **Choose files…**
 - Buttons: **Go back** · **Yes, start**
+- — The static HTML still carries the old delete warning ("must exist, be non-empty, and be smaller"); the runtime text above replaces it when the modal opens.
 
 ## 6 · Progress screen (during a run)
 - Eyebrow: **Processing**
-- Title: **Working…** _(animated)_
-- Clock label: **estimated time remaining**
-- Counts: `N / M files` · `X%`
-- Current file line: filename · then `X% · NNN fps · N.N Mbps · N.N×`
-- Button: **Stop after current file**
+- Title: **Working…** _(animated)_ · **finishing…** at the end
+- Clock label: **estimated time remaining** · **building the work list** while the queue is prepared · **re-estimating…**
+- Counts: `N / M files` (remuxes count as files of work) · `X%`
+- File list: one row per file — **processing** · **done** · **left alone**; a row being copied onto the destination reads `copying to <volume> · N%`
+- Buttons: **Stop now** (tooltip: Cancel the encodes in progress and stop straight away. Files already finished are kept; a cancelled file is left untouched.) · **Stop after current file** (with more than one job: **Stop after the N files in flight**)
+- Banner (destination full): ⚠️ **<volume>** is full — N.N GB free, the next file needs N.N GB. Paused: free up space and the run continues on its own. (or use Stop now — this file's original is untouched)
+- Banner (space freed): ✓ Space freed — continuing…
+- Banner (volume stuck): ⚠️ The output volume **<volume>** appears missing or stuck — reconnect it and the run will continue on its own. (or use Stop now to give up)
+- Banner (volume back): ✓ Output volume reconnected — continuing…
+- — The full banner can name the local scratch disk as well as the destination: both are checked for the predicted size + 5% + 256 MB before each encode (`pipeline.py` `space_needed`).
 
 ## 7 · Report screen (after a run)
-- Eyebrow: **Run complete · Xh YYm elapsed**
-- Title: **X.XX TB recovered** (+ **· N files need a look** if any)
-- Stat tiles: **Thoughtfully processed** · **Left alone** · **Needs a look** · **Recovered**
-- Tabs: **Success** · **Left alone** · **Needs a look**
-- Row tags: **done** · **left alone** · **note** / **warn** / **error**
+- Eyebrow: **Run complete · Xh YYm elapsed** (or **Run stopped · …**)
+- Title: **X.XX TB recovered · N processed · N need a look**
+- Stat tiles: **Thoughtfully processed** · **Left alone** · **Needs a look** · **Recovered** (or **Added**)
+- Tabs: **Success · N** · **Left alone · N** · **Needs a look · N**
+- Row tags: **done** · **left alone** · **queued for a later run** (a bloated modern file outside this run's budget) · **note** / **warn** / **error**
+- List footer: **Showing N of M — save the log for the rest.**
 - Empty state: **Nothing here** (+ **— which is the good outcome** on the Needs-a-look tab)
-- Buttons: **Save log…** · **Start over** · **New folder · same settings**
+- Buttons: **Save log…** · **Retry in software** · **Move to Trash** · **Start over** · **New folder · same settings**
 
-## 8 · Previews deck (bottom)
-- Tab: **Previews**
-- Note: **Your footage at each tier — drag any panel to pan the crop, scrub to compare a moment, full screen for more pixels.**
+## 8 · Previews (bottom deck)
+- Side panel header: **Preview**
+- **Sample** group: **File** — the sample file (the largest file in the folder once it has been measured, until you pick another) · **Select** · **Position** slider (tooltip: Where in the file the 5 s sample is taken from)
+- **Encode** group: **Codec** **H.265 / H.264** (tooltip: Preview codec — regenerates the samples) · **Encoder** **Hardware / Software** (tooltip: Which encoder makes the samples — regenerates them. Software samples take longer.)
+- Follow note: `<codec> · <encoder>, as the run is set` while the previews follow the run's codec and encoder choices · `<codec> · <encoder> · your choice, not the run's` once either is changed here
+- AV1 note (AV1 run only): These panels are **H.265** five-second samples whatever the run is set to — AV1 is not sampled. …
+- Main actions: **Compare all quality tiers** · **Refresh** (tooltip: Encode the samples again)
+- Note above the panels: The same five seconds of your own footage, encoded at every tier and compared 1:1 on a cropped region — you cannot see quality in a shrunk thumbnail.
+- Note once encoded: Source against the tier the run is set to · Compare all quality tiers for every tier and a side-by-side wipe · drag a panel to pan · scrub to move both together.
+- Note when some tiers would be left alone: Tiers marked "left alone" are at or near the source's own density (N.NNN BPP): a run would not re-encode this file at them. · Drag a panel to pan · scrub to move both together.
+- Note when every tier would be left alone: **These previews cannot show a difference.** The source is N.NNN BPP and the lowest tier is N.NNN BPP, so every tier is at or above it and a run would leave this file alone. Select a larger or less compressed file to judge the tiers.
+- Panel badge: **above source** (tier density at or above the source's) / **left alone** (the run would skip the file at this tier) — tooltip: The source is N.NNN BPP. At this tier the run would leave the file alone, so this panel cannot look better than the source.
 - Placeholder (no folder yet): **Choose a folder — your footage previews here at each quality tier.**
-- Panel labels: **Source · OK · Good · Excellent · Stellar · Insane** (each shows `codec · size · +% vs smallest`)
-- Toolbar: **sample @** `<position>` · codec toggle **H.265 / H.264** · **Refresh previews** · **Full screen**
-- Fullscreen header: **Drag a panel to pan · scrub to compare a moment · every panel is the same 1:1 crop** / **Your footage at each tier**
-- Transport: play · prev/next frame · scrub · `0.00s / 5.00s` · `1× ½× ¼×` · **Close**
+- Compare-all view: **Close** · **Compare two side by side** (the wipe: **Left** / **Right** pickers, hint **Drag the handle to wipe between the two · drag elsewhere to pan · scrub to move both together**) · **Sample** **Select**
+- Footer: **About** · `v<version>`
 
-## 9 · "How it decides" tab (left column, prose)
-- Batch tools apply one setting to every file. A library isn't uniform — some files were encoded with generous headroom, others were squeezed dry years ago. Re-encoding the second kind buys almost nothing and costs a generation of quality.
-- So each file is measured first: bits per pixel per frame, derived from its real bitrate, resolution and frame rate. Your tier is a bpp too — a density, not a bitrate — so the target for this file is simply tier bpp × its pixels × its frame rate × the codec factor. A 4K file gets about four times a 1080p one, with no per-resolution rules anywhere. Frame rate is the one term that is not a straight multiplication: a frame costs *more* bits at a lower frame rate (there is more change between one frame and the next), so it is priced on a measured curve — a 60fps file gets about 1.25× a 30fps one, not twice.
-- The target is absolute: a function of the tier and the file's own pixels and fps, never a fraction of what the file currently weighs. That distinction is the whole design. Compute a target as "70% of the current bitrate" and every re-run re-anchors to the file it just shrank — 3.5 GB, then 2.2, then 1.2 — grinding the same file down forever. An absolute target converges: one encode lands at the tier, and every run after that sees a file already at tier and leaves it alone.
-- So a file is only re-encoded if it is more than 10% over its target. At or under, it is left exactly as it is — judged by density, not by how big the file looks. H.265, AV1 and VP9 sources are never transcoded at all; re-encoding them only spends a generation of quality. Targets are floored at 1500 kbps and never set above the source, so a file is only ever shrunk, never inflated.
-- Before encoding, the expected output is modelled: if it won't clear your saving threshold, the encode never starts. Afterwards the source is replaced only if the new file exists, is non-empty, and actually beat that threshold. Otherwise the original stays and says so in the run report.
-- Myth: MKV is smaller than MP4. It isn't. The same H.264 video is the same size in either container. MKV files are often big because they're used for high-bitrate rips — not because of the wrapper. The container decides compatibility. The codec decides size.
-- Subtitles are never silently destroyed. Text tracks (SRT, ASS/SSA, WebVTT) are embedded into the MP4 as mov_text, all of them. If embedding fails they are extracted to sidecar .srt files beside the output, which Plex, VLC and Infuse pick up automatically. Image-based tracks — PGS from Blu-ray, DVD bitmaps — cannot exist in an MP4 and cannot become .srt without OCR, so they have to be dropped. When that happens the original is archived instead of deleted, even if you chose delete. Nothing is irrecoverable, and every case is named in the run report.
-- A stopped run picks up where it left off. Every file that reaches a decision is recorded in a resume ledger at the scan root, tagged with a signature of the settings that produced it. Re-run with the same settings and those files are skipped without re-probing. Change any setting and the signature changes, so everything is re-evaluated. Correctness never depends on it — the absolute target already prevents re-cutting — so the ledger is only ever a speed optimisation.
-- Honesty note. Quality assumes typical film and TV at 24–30 fps; very grainy material may want a tier up. 50/60 fps material is priced on its own measured curve rather than linearly (a frame costs more bits at a lower frame rate), anchored at 24 fps where the encoder bands were calibrated. Software (libx264/libx265) uses quality-targeted capped-CRF and is slightly better per bit than hardware VideoToolbox at the same target — hardware is simply much faster. Streaming services hit their numbers with per-shot encoders you don't have, so these anchors sit above theirs on purpose.
+## 9 · Utilities (mode switch → Utilities)
+- Title: **Utilities**
+- Lede: Fast fixes that are not a re-encode. Point at a folder and **scan** — a library of a few thousand files takes a couple of minutes, and you can stop it whenever you like. Choosing a tool opens its settings; nothing runs until you press **Start scan**, and nothing is changed until you press the fix button after it. A fix **replaces the file in place** — there is no archive copy, whatever the Destination setting says — and a change of container removes the original.
+- Folder row: **Folder** · **No folder chosen yet** · **Choose…**
+- Tool `faststart` **Faststart remux**: Move the index to the front so a file starts playing before it has fully downloaded — the *moov* atom in an MP4, the Cues in an MKV. A stream copy: no re-encode, seconds not hours. Pick the files after the scan, or have every fixable file selected; keep the container or change it on the way through. A file whose index has come adrift from its media is flagged and **never** remuxed — that one is not harmless.
+- Tool `health` **File-health scan**: Look for the faults that break players: chapter markers past the real end, a sample index that no longer matches the media, decode errors, a download that stopped short, a file nothing can read. It repairs the least destructive way it can — a remux first, then a **lossless** index rebuild, and a re-encode at the file's own bitrate only if you allow one. Encrypted files are named, never touched.
+- Settings header: **Settings** (locked while a scan runs)
+- **After the scan** (tooltip: What happens once the scan has finished. Nothing is changed during the scan itself.): **I'll choose** (List what was found and let you choose which files to fix) · **Fix every file** / **Repair every file** for the health scan (Select every file that can be fixed; you still press the button to apply)
+- Faststart **Container**: **Keep** · **To MP4** · **To MKV**
+- Run button: **Start scan** (**Scan again** when a setting changes after a scan) · before a scan: Nothing has been looked at yet. Check the settings above, then press **Start scan**.
+- Empty result: **Nothing found — which is the good outcome.**
 
-## 10 · Reference tables (right column of "How it decides")
-- **Quality tiers** table: Tier / bpp / H.264 / H.265 / What it's for (OK, Good, Excellent, Stellar, Insane)
+## 10 · About sheet
+- Eyebrow: **Picnic Labs** · Title: **Very Thoughtful Compression**
+- Tabs: **How this works** · **Codecs & containers** · **Subtitles** · **The report** · **Licenses & credits**
+- — The prose of each tab lives in the HTML and changes often; this deck tracks its claims, not its full text. Current claims to keep true:
+  - A file is re-encoded only when it is more than the Re-encode tolerance (10% by default) over its target.
+  - Modern codecs (H.265, AV1, VP9) are left alone unless Settings → Re-encode bloated modern files is on.
+  - Replacement checks: a valid probe and at least 95% of the source's length; a shrink saves at least the minimum less the Re-encode tolerance (a 25% minimum keeps a file 22.5% smaller at the default); a legacy conversion comes out no more than 0.5% larger; a remux has no size check.
+  - Text subtitles embed as mov_text, else a sidecar .srt; image subtitles keep the file as MKV on Auto; dropping them archives the original even on delete.
+  - Report outcomes: Shrunk · Transcoded · Remuxed / copied · Already efficient · Below your quality tier · Already modern · Already converted · Saving too small · Codec kept · Left as-is · Already encoded by this tool · Couldn't read file · Error.
+- **Quality tiers** table: Tier / Score\* / H.264 / H.265 / What it's for. Score is the tier's H.264 bpp × 1000; the Mbps columns are at 1080p30.
+  - — The H.265 column uses the software factor (×0.60 at 1080p). A default hardware run targets ×0.80.
 - **Codecs at the same quality** table: Codec / Space / Compat / Stream / Speed (H.264, H.265, VP9, AV1, Xvid, MPEG-2)
-- _(These are data tables — tell me any number/label to change.)_
+- **Licenses & credits** tab: wordmark + **by Picnic Labs** · blurb (A codec-aware re-encoder for large video libraries…) · **Version `<version>` · Apple Silicon** (filled from the app's version at runtime, 1.5.0 today; the standalone mock shows 1.2) · FFmpeg (GPL v3), hardware encoding, your files / no telemetry.
 
-## 11 · About tab
-- Wordmark + **by Picnic Labs**
-- Blurb: A codec-aware re-encoder for large video libraries… _(full text in the app)_
-- **Version 0.1.0 · Apple Silicon**
-- Right column: **Licenses & credits** — FFmpeg (GPL v3), hardware encoding, your files / no telemetry.
-
+## 11 · Settings → Appearance
+- **Labels**: Bright: the small uppercase label is the bright text and the value under it is quieter. Quiet: the opposite, as earlier versions were. · **Bright** _(default)_ · **Quiet**
+- **Dark style**: Which neutral dark palette to use when dark is active. Slate is the default — a cool blue-grey; Near-black is the deepest.

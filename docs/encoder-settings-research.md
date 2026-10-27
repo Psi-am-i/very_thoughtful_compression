@@ -9,16 +9,28 @@ encoding guides), not measured here, unless marked *measured*. Sources at the en
 
 | path | arguments (from `vtc/encode.py`) | quality control |
 |---|---|---|
-| x264 (software) | `-crf <band> -preset medium -maxrate T -bufsize T -profile high` | CRF per tier, T is a ceiling |
-| x265 (software) | `-crf <band> -preset medium -maxrate T -bufsize T` | CRF per tier, T is a ceiling |
-| SVT-AV1 (software) | capped CRF, `tune=0`, 10-bit, variance boost, preset 6 | CRF per tier |
-| VideoToolbox H.264/H.265 (Mac) | `-b:v T -bf 2 -profile …` | **bitrate only** |
-| NVENC (NVIDIA) | `-b:v T -maxrate T -preset p5 -profile …` | bitrate only |
-| Quick Sync (Intel), AMF (AMD) | `-b:v T -maxrate T -profile …` | bitrate only, encoder defaults |
+| x264 (software) | `-crf <band> -preset medium -maxrate T -bufsize T -profile:v high -pix_fmt yuv420p` | CRF per tier, T is a ceiling |
+| x265 (software) | `-crf <band> -preset medium -maxrate T -bufsize T -profile:v main\|main10 -tag:v hvc1` | CRF per tier, T is a ceiling |
+| SVT-AV1 (software) | `-crf <band> -maxrate T -svtav1-params tune=0:enable-variance-boost=1:mbr-overshoot-pct=10 -preset 6 -pix_fmt yuv420p10le` | CRF per tier, T is a ceiling |
+| VideoToolbox H.265 (Mac) | `-b:v T -profile:v main\|main10 -tag:v hvc1 -bf 2 -fps_mode cfr` | **bitrate only** |
+| VideoToolbox H.264 (Mac) | `-b:v T -profile:v high -pix_fmt yuv420p -bf 2` | **bitrate only** |
+| NVENC (NVIDIA) | `-b:v T -maxrate T -preset p5 -profile:v …` | bitrate only |
+| Quick Sync (Intel), AMF (AMD) | `-b:v T -maxrate T -profile:v …` | bitrate only, encoder defaults |
+| AV1 hardware (`av1_nvenc`/`av1_qsv`/`av1_amf`) | `-b:v T -maxrate T [-preset p5 on NVENC] -pix_fmt yuv420p\|yuv420p10le`, no `-profile:v` | bitrate only |
 
-`T` is the tier target: `bpp × pixels × priced_fps × codec_factor`, with
-`HEVC_FACTOR_HD = 0.60`. The CRF bands were fitted and blind-tested on the software
-encoders only. No hardware path has been viewed blind at the tiers.
+These are the SHRINK arguments (`build_video_args`, `_hw_video_args` in `vtc/encode.py`).
+A TRANSCODE (legacy rescue) uses `-preset slow` on x264/x265, SVT-AV1 preset 4
+(`AV1_PRESET_HQ`), and a CRF band lowered by 2 / 2 / 3 (`_TRANSCODE_OFFSET`).
+
+`T` is the tier target: `bpp × pixels × priced_fps × codec_factor`. The H.265 factor
+at HD is `HEVC_FACTOR_HD = 0.60` in software and 0.80 in hardware
+(`HW_HEVC_SCALE = 0.80 / HEVC_FACTOR_HD`, `vtc/model.py`, commit `45e6924`), set after
+the blind rounds of 13–14 Oct below. The CRF bands were fitted and blind-tested on the
+software encoders only. Hardware H.264 and hardware AV1 have not been viewed blind at
+the tiers.
+
+*Current state (2026-10-27):* the table above is the code today. The sections that follow
+are the 11 Oct research, written when hardware H.265 was still priced at 0.60.
 
 ## Hardware is less efficient per bit — by how much is the open number
 
@@ -30,9 +42,9 @@ encoders only. No hardware path has been viewed blind at the tiers.
 
 The two measured sources disagree with the general guidance by a wide margin, and
 both compare against fast software presets. Against x265 `medium` (what VTC uses)
-the gap can only be wider. **VTC prices hardware H.265 at 0.60× H.264** — the
-software ratio — so on Apple hardware a tier gets a fraction of the bits the same
-quality needs. Consistent with Simon's observation (11 Oct): hardware H.265 INSANE
+the gap can only be wider. On 11 Oct VTC priced hardware H.265 at 0.60× H.264, the
+software ratio, so on Apple hardware a tier got a fraction of the bits the same
+quality needs (0.80 since 14 Oct, see the blind rounds below). Consistent with Simon's observation (11 Oct): hardware H.265 INSANE
 preview of a 9.0 Mbps H.264 Blu-ray clip, encoded at 7.1 Mbps, clearly worse than
 the source.
 
@@ -88,8 +100,10 @@ effect. VTC sends plain ABR with no lookahead.
 
 ## Where VTC departs from all of the above
 
-1. **Hardware is driven at the software bitrate.** The biggest single gap; affects
-   every hardware run on every platform.
+1. **Hardware H.264 and hardware AV1 are driven at the software bitrate.** Hardware
+   H.265 has had its own factor (0.80 at HD, ×1.33 the software bitrate) since
+   14 Oct (`45e6924`); H.264 and AV1 hardware have no such scale (`codec_factor` in
+   `vtc/model.py`, `av1_factors` in `vtc/config.py`).
 2. **The VBV buffer is one second** (`-bufsize T`, chosen in August so capped CRF
    converges). Every vendor recommends 4 s or more for archive quality: a 1 s
    buffer clamps the bitrate inside hard scenes, exactly where quality is lost.
@@ -161,4 +175,11 @@ only by pausing on still frames.
 
 *Measured* alongside (13 Oct): the app's 5 s hardware preview is unrepresentative —
 the same 5 s encoded alone scored VMAF 64.0 against 89.1 when cut from a 30 s encode
-at the same target (VideoToolbox rate-control warm-up; per-second VMAF climbs 60 → 81).
+at the same target (per-second VMAF climbs 60 → 81). The 13 Oct reading was
+VideoToolbox rate-control warm-up. Re-measured 25 Oct with the shipping arguments, a
+6 s lead-in made no difference (cut at 6 s: 63.2 alone, 63.2 with lead-in; cut at
+18 s: 89.9 vs 90.3), so the cause is unconfirmed: warm-up and hard content at the clip's
+start both fit, and encoding the clip twice back to back as one file and scoring the
+second pass's first 12 s would separate them (PROJECT-STATUS.md, next task 4). No
+warm-up is built. Since commit `9871a13` the previews follow the run's codec and
+encoder until the user changes them.

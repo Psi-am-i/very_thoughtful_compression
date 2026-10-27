@@ -2,12 +2,13 @@
 
 Three parts, run at different times:
 
-- **A — this build.** The changes in the 7 Oct 2026 build, once each.
+- **A — per build.** The changes in one build, once each: A0 for the 27 Oct 2026
+  build (v1.5.0 and later commits), A1–A6 for the 7 Oct 2026 build.
 - **B — every build.** A smoke test of the paths that lose files or hang if they break.
 - **C — codec quality.** The open H.264 / H.265 / AV1 questions, in the order they
   depend on each other, each with its decision rule written before the test runs.
 
-`pytest -q` (282 tests, including the jsdom UI harness) covers behaviour and runs
+`pytest -q` (316 tests, including the jsdom UI harness) covers behaviour and runs
 before every build. Nothing here repeats it: this plan is for what only the real app,
 a real library or a viewer's eye can show.
 
@@ -20,7 +21,56 @@ be fixed.
 
 ---
 
-## A. This build (7 Oct 2026: `2086b45` … `a2fcd61`)
+## A0. The 27 Oct 2026 build (v1.5.0: `2d3be21` … `afcf070`)
+
+### A0.1 Saving bar and result margin
+
+The margin a finished shrink is allowed is the **Re-encode tolerance** setting
+(Settings, default 10%): a file is kept if it is at least bar × (1 − tolerance)
+smaller, so a 25% bar keeps a file 22.5% smaller (`RunConfig.keep_ratio`,
+`vtc/config.py`).
+
+| # | Do | Expect |
+|---|---|---|
+| A0.1.1 | Step 04 Saving, *Custom*, type 30 | Hint: skipped below 30% predicted; kept if it saves at least 27%, "the bar less the 10% Re-encode tolerance" |
+| A0.1.2 | Settings → Re-encode tolerance 20, back to the box | Hint reads 24% and names 20% |
+| A0.1.3 | Type 95 | Held to 90% (the box's upper bound) |
+| A0.1.4 | Clear the box (or type 0), finish the walkthrough | Hint says "Empty means 25%"; the run uses 25% |
+| A0.1.5 | First re-run of a folder last run on v1.4 or earlier, same settings | Files thrown away then at a 22.5–25% saving are encoded again and kept, although history listed them as done (`Ledger.trial_would_keep`). Every other file is left alone |
+| A0.1.6 | Run it once more | Nothing re-encoded |
+
+### A0.2 Previews
+
+| # | Do | Expect |
+|---|---|---|
+| A0.2.1 | Pick a folder, no sample chosen | Previews start on the first file, then move to the **largest** file once the folder is probed |
+| A0.2.2 | Answer Codec = H.264, Encoder = Software | Preview samples are H.264 and software-encoded |
+| A0.2.3 | In the preview panel, switch **Hardware / Software** | Samples regenerate with that encoder; the walkthrough answers no longer move them |
+| A0.2.4 | **Start over** | The previews follow the walkthrough again |
+| A0.2.5 | A sample file the run would leave alone at some tiers | Those panels are marked **above source** or **left alone**; when every tier is, a note says the previews cannot show a difference and names the two densities |
+| A0.2.6 | **Compare all quality tiers** | Every tier shown; **Compare two side by side** inside it opens the wipe with Left/Right pickers and a way back |
+| A0.2.7 | Pick a different folder | The previous folder's sample does not carry over |
+
+### A0.3 Labels, step bar
+
+| # | Do | Expect |
+|---|---|---|
+| A0.3.1 | Fresh install | Small uppercase labels bright, values under them quieter |
+| A0.3.2 | Settings → Appearance → Labels → **Quiet**, then **Bright** | Each switches at once; the choice survives a relaunch |
+| A0.3.3 | Answer every step; make the window narrowest, then full screen | Each tooth's answer line is whole at every width, no glyphs cut off at the bottom |
+
+### A0.4 Utilities
+
+| # | Do | Expect |
+|---|---|---|
+| A0.4.1 | Utilities → File health (and Faststart) | The tool's settings open; **no scan starts** |
+| A0.4.2 | Read the intro | It says a fix replaces the file in place with no archive copy, and a container change removes the original |
+| A0.4.3 | **Start scan** | Scan runs; every setting is locked with "Locked while scanning — stop the scan to change them" |
+| A0.4.4 | *After the scan: I'll choose* | Results listed; nothing fixed until you select files and press the fix button |
+| A0.4.5 | *After the scan: Fix every file* (Faststart) / *Repair every file* (File health) | Every fixable file selected; you still press the button to apply |
+| A0.4.6 | After a scan, change the decode depth | Results marked out of date ("Changed — scan again to apply"); the button reads **Scan again**; no scan restarts by itself |
+
+## A1–A6. The 7 Oct 2026 build (`2086b45` … `a2fcd61`)
 
 ### A1. Toolbar
 
@@ -50,7 +100,7 @@ be fixed.
 |---|---|---|
 | A3.1 | Answer steps 01–06 | Step 07 Ignore opens; its tooth fills on arrival; **Start lights without another click** |
 | A3.2 | Look at the step | One orange button, **Change ignore settings**; no grey button; no Continue |
-| A3.3 | Click it | Settings opens on *Ignore files* |
+| A3.3 | Click it | Settings opens on *Ignore rules* |
 | A3.4 | Change *Smaller than* (e.g. 500 → 200 MB), Done | The readout shows the new value straight away; the estimate re-measures |
 | A3.5 | From the Start recap, click the Ignore row, then the button, then Done | You land back on the recap |
 
@@ -59,7 +109,7 @@ be fixed.
 | # | Do | Expect |
 |---|---|---|
 | A4.1 | Run the test folder to completion | — |
-| A4.2 | Settings → Ignore files | *N files remembered as done*, N = files, not lines |
+| A4.2 | Settings → Ignore rules | *N files remembered as done*, N = files, not lines |
 | A4.3 | **View…** | List of files with tier · codec and a state. Lead says how many the next run would skip |
 | A4.4 | Type part of a name in the filter | List narrows |
 | A4.5 | Tick 2 files, **Forget selected**, click again to confirm | They vanish; count drops by 2 |
@@ -70,7 +120,7 @@ be fixed.
 | A4.10 | During a run, **Clear history** twice | Refused, and the reason appears beside it (not a dead button) |
 | A4.11 | Escape on the history sheet | Back to Settings, same as Done |
 
-### A5. Progress window (needs `jobs = 2`, Settings → Performance)
+### A5. Progress window (needs `jobs = 2`, Settings → Parallel jobs)
 
 | # | Do | Expect |
 |---|---|---|
@@ -102,9 +152,10 @@ be fixed.
 | B6 | **Stop now** mid-encode | Encode killed within seconds; that file untouched; no `ffmpeg` left in Activity Monitor |
 | B7 | Quit the app mid-run (⌘Q) | No `ffmpeg` left running; relaunch offers to resume |
 | B8 | Pull the network cable / unmount the share mid-run | STUCK banner, not a freeze; Stop honoured; reconnect → BACK |
-| B9 | Utilities → File health on the test folder | Scans; a desynchronised file is never offered a remux |
+| B9 | Utilities → File health on the test folder, **Start scan** | Scans; a desynchronised file is never offered a remux |
 | B10 | Retry-in-software after a hardware failure (if one occurs) | Retry runs only the failed files |
 | B11 | Windows build (CI artifact) | Launches; one small encode completes |
+| B12 | Destination fills mid-run (a small volume, or fill it while a file encodes) | Yellow banner names the volume, free space and the space the next file needs; the run pauses, nothing fails. Free space → "Space freed — continuing…" and the run resumes on its own. Stop now while paused leaves that file's original untouched. Passed 2026-10-26 (Beast 8TB) |
 
 ---
 
@@ -118,7 +169,8 @@ how the three codecs compare **to each other**, which is what the efficiency fac
 
 | factor | value | means | evidence today |
 |---|---|---|---|
-| `HEVC_FACTOR_HD` | 0.60 | H.265 needs 60% of H.264's bits at 1080p | Downfall at EXCELLENT: H.265 at exactly 0.60× was ranked **below** H.264 by eye. One clip. |
+| `HEVC_FACTOR_HD` | 0.60 | Software H.265 needs 60% of H.264's bits at 1080p | Downfall at EXCELLENT: H.265 at exactly 0.60× was ranked **below** H.264 by eye. One clip. |
+| `HW_HEVC_SCALE` | 0.80 / 0.60 | Hardware H.265 gets 0.80 of H.264's bits at 1080p (0.67 at 4K, 0.60 above) | Blind 30 s panels 13 Oct: 0.75 short of the rule, 0.90 passed; 0.80 chosen between them 14 Oct and not itself viewed blind (`45e6924`) |
 | `AV1_FACTOR_HD` | 0.45 | AV1 needs 75% of H.265's bits | Every panel predates the AV1 fixes; in them H.265 won on ~3% fewer bits |
 | `*_4K`, `*_8K` | 0.50 / 0.38 … | gains grow with resolution | AV1's are H.265's × 0.75 at every size, so the model cannot express resolution dependence |
 
@@ -187,16 +239,12 @@ a 4K SDR Blu-ray rip.
   factors to one per codec; if it differs, the AV1 factors get their own resolution
   curve instead of being H.265's × 0.75.
 
-### C5. Hardware H.265 against software at the same target — *metric + blind, ~45 min*
+### C5. Hardware H.265 against software — *done, 13–14 Oct 2026*
 
-You run **hardware** H.265. Its factor is the same 0.60 as software's, but VideoToolbox
-is bitrate-driven, not CRF-driven, so the ceiling *is* its quality.
-
-- **Run:** 4 clips at EXCELLENT, VideoToolbox H.265 vs libx265 at the **same output
-  bitrate**. Control first: run VideoToolbox twice; it is nondeterministic (noise floor
-  0.156 dB XPSNR) — judge nothing smaller.
-- **Rule:** if hardware is judged worse on 3 of 4, it needs its own factor (higher
-  than software's) so a hardware run reaches the tier it promises.
+Hardware H.265 has its own factor: `HW_HEVC_SCALE = 0.80 / HEVC_FACTOR_HD`
+(`vtc/model.py`, shipped in `45e6924`), so a hardware run gets 0.80 of H.264's bits at
+1080p against software's 0.60. The basis is the blind panels recorded in
+`docs/encoder-settings-research.md`. The 4K and 8K hardware factors are open under C4.
 
 ### C6. x265 `--tune grain` — *blind + re-fit, ~1.5 h*
 
@@ -240,12 +288,12 @@ all three codecs; rule as C1.
 | 1 | C1 bundled AV1 convergence | no | C3, C8 |
 | 2 | C9 720p convergence | no | — |
 | 3 | C2 H.264 vs H.265 1080p | **yes, ~1 h** | C3, C4 |
-| 4 | C5 hardware vs software H.265 | yes, ~45 min | — |
-| 5 | C3 AV1 vs H.265 1080p | yes, ~1 h | factor change |
-| 6 | C8 AV1 pulse | yes, ~20 min | C3 adoption |
-| 7 | C6 tune grain | yes, ~1.5 h | — |
-| 8 | C7 psy-rdoq | decision, then ~45 min | — |
-| 9 | C4 4K | yes, source needed | — |
+| 4 | C3 AV1 vs H.265 1080p | yes, ~1 h | factor change |
+| 5 | C8 AV1 pulse | yes, ~20 min | C3 adoption |
+| 6 | C6 tune grain | yes, ~1.5 h | — |
+| 7 | C7 psy-rdoq | decision, then ~45 min | — |
+| 8 | C4 4K (incl. hardware 4K factors) | yes, source needed | — |
+| — | C5 hardware vs software H.265 | done (0.80, `45e6924`) | — |
 
 C1 and C9 can run unattended; the panels for C2 onward can be built in advance and
 watched in one sitting.

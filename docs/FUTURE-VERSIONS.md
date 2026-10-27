@@ -10,7 +10,7 @@ here; those live with the decision that rejected them, in the doc that covers th
 ## Per-file temporal novelty, to price the `fps` term per file
 
 **Accepted 2026-09-12.** The `fps` term is currently one conservative constant
-(`FPS_PRICE_EXPONENT` in `vtc/model.py` — see quality-model.md, "The `fps` term"). That
+(`FPS_PRICE_EXPONENT` in `vtc/model.py` — see `docs/quality-model.md`, "Frame rate is priced on a measured curve, not multiplied straight in"). That
 constant exists because a single number cannot express what was measured:
 
 | Source | Frames genuinely distinct | Exponent `a` |

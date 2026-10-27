@@ -138,3 +138,17 @@ def test_one_file_raising_does_not_end_the_run(monkeypatch):
 
 if __name__ == "__main__":
     _run_all()
+
+
+def test_a_leftover_utilities_temp_is_not_scanned():
+    """utilities.py writes ".<stem>.<tag>.part<ext>" beside the source; one left by a
+    crash must not be picked up as a library video by the next scan."""
+    import tempfile
+    from pathlib import Path
+    from vtc import pipeline
+    from vtc.config import RunConfig
+    d = Path(tempfile.mkdtemp())
+    (d / "Film.mp4").write_bytes(b"x")
+    (d / ".Film.faststart.part.mp4").write_bytes(b"x")
+    names = [p.name for p in pipeline.iter_video_files(RunConfig(src=d))]
+    assert names == ["Film.mp4"]

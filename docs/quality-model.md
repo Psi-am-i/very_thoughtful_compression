@@ -106,7 +106,9 @@ A bitrate on its own is meaningless without knowing what it pays for — 8 Mbps 
 fat at 720p, fine at 1080p, and starved at 4K. So a tier is defined as a **density**:
 **bits per pixel per frame (bpp)** = `bitrate ÷ (pixels × fps)`. Because bpp is
 normalised by resolution *and* frame rate, one tier scales to any source with no
-per-resolution rules: a 4K file gets ~4× a 1080p file, a 60fps file ~2× a 30fps file.
+per-resolution rules: a 4K file gets ~4× a 1080p file. Frame rate is priced on a
+measured curve (see *Frame rate is priced on a measured curve* below), so a 60 fps file
+gets ~1.25× the target of a 30 fps file, not 2×.
 
 ### Why bpp is not the same number in every codec
 
@@ -124,7 +126,7 @@ original, and the bits decide how close.
 > fewer words. **Canvas size is the resolution — fixed. Word count is the
 > bitrate. Likeness is the quality. The skill of the describer is the codec.**
 
-So 0.077 bpp of H.265 and 0.129 bpp of H.264 look the same to you: different
+So 0.077 bpp of H.265 and 0.129 bpp of H.264 (GOOD at ≤1080p, software H.265 factor 0.60) look the same to you: different
 bits, same likeness. H.265 spends them better — smarter prediction, variable
 block sizes, better entropy coding.
 
@@ -136,19 +138,23 @@ what that fidelity costs in a particular codec.
 Each tier is a **quality number** — the H.264 bpp × 1000. It is codec-independent
 and does not move when you change anything else; it names the likeness you want.
 
-| Tier | Quality | H.264 bpp | 1080p30 H.264 |
-|------|---------|-----------|---------------|
-| OK | 64 | 0.0643 | 4.0 Mbps |
-| GOOD | 80 | 0.0804 | 5.0 Mbps |
-| EXCELLENT (default) | 109 | 0.1093 | 6.8 Mbps |
-| STELLAR | 129 | 0.1286 | 8.0 Mbps |
-| INSANE | 145 | 0.1447 | 9.0 Mbps |
+| Tier | Quality | H.264 bpp | Reference H.264 Mbps (defines the bpp, at 1080p30) | H.264 target at 1080p24 | H.264 target at 1080p30 |
+|------|---------|-----------|---------------|---|---|
+| OK | 96 | 0.0965 | 6.0 | 4.8 Mbps | 5.16 Mbps |
+| GOOD | 129 | 0.1286 | 8.0 | 6.4 Mbps | 6.88 Mbps |
+| EXCELLENT (default) | 169 | 0.1688 | 10.5 | 8.4 Mbps | 9.03 Mbps |
+| STELLAR | 209 | 0.2090 | 13.0 | 10.4 Mbps | 11.17 Mbps |
+| INSANE | 249 | 0.2492 | 15.5 | 12.4 Mbps | 13.32 Mbps |
+
+The reference Mbps (`Tier` in `vtc/model.py`) is the definition point. The two target
+columns are what a file at that size and frame rate receives, after the frame-rate
+pricing below: a 1080p30 file receives 86% of the reference figure.
 
 From there, two steps and nothing else:
 
 ```
     codec bpp = quality ÷ 1000 × codec factor
-    bitrate   = codec bpp × pixels × fps
+    bitrate   = codec bpp × pixels × priced_fps(fps)
 ```
 
 The **codec factor** is what that codec's skill is worth. H.264 is the reference,
@@ -158,24 +164,38 @@ advantage grows with frame size — more neighbouring pixels to predict from:
 | Output codec | ≤1080p | ≤4K | above 4K |
 |---|---|---|---|
 | H.264 | 1.00 | 1.00 | 1.00 |
-| H.265 | 0.60 | 0.50 | 0.45 |
+| H.265, software (libx265) | 0.60 | 0.50 | 0.45 |
+| H.265, hardware (VideoToolbox etc.) | 0.80 | 0.667 | 0.60 |
+| AV1 | 0.45 | 0.38 | 0.34 |
 
-So STELLAR (quality 129) resolves to:
+Hardware H.265 is the software factor × `HW_HEVC_SCALE` (`0.80 / HEVC_FACTOR_HD`,
+`vtc/model.py`), applied to all three resolutions and capped at 1.0
+(`RunConfig.hevc_factors`, `vtc/config.py`). It applies whenever the run encodes H.265
+in hardware, which is the default on a Mac (`--encoder auto`), except for files picked
+out for software. The 0.80 was chosen between two blind-tested points (0.75 short of
+the pass rule, 0.90 passed); 0.80 itself was not viewed blind, and the 4K and 8K
+hardware factors are scaled, not measured. The AV1 factors are the H.265 software
+factors × ~0.75, derived rather than measured (`AV1_FACTOR_*`, `vtc/model.py`).
+
+So STELLAR (quality 209) resolves to:
 
 | | bpp | 1080p24 | 4K24 |
 |---|---|---|---|
-| H.264 | 0.1286 | 6.4 Mbps | 25.6 Mbps |
-| H.265 at ≤1080p | 0.0772 | 3.8 Mbps | — |
-| H.265 at 4K | 0.0643 | — | 12.8 Mbps |
+| H.264 | 0.2090 | 10.4 Mbps | 41.6 Mbps |
+| H.265 software at ≤1080p | 0.1254 | 6.2 Mbps | — |
+| H.265 software at 4K | 0.1045 | — | 20.8 Mbps |
+| H.265 hardware at ≤1080p | 0.1672 | 8.3 Mbps | — |
+| H.265 hardware at 4K | 0.1393 | — | 27.7 Mbps |
 
 One quality number, one factor per codec and frame size, and the bitrate falls
 out. Nothing else is tuned per resolution.
 
 `H.264 bpp = ref_mbps × 1e6 ÷ (1920 × 1080 × 30)`, and `quality = bpp × 1000`.
 
-EXCELLENT is calibrated so a generic ffmpeg encoder roughly matches Netflix's top
-1080p rung (~5.8 Mbps, achieved with far more sophisticated per-shot encoding) —
-6.8 Mbps gives the naïve encoder headroom to reach the same look. There is
+The ladder is set so INSANE is near-transparent on demanding footage and the other
+tiers step down from it (`Tier`, `vtc/model.py`). EXCELLENT (10.5 Mbps reference, 8.4
+Mbps H.264 at 1080p24) sits above Netflix's top 1080p rung (~5.8 Mbps, reached with
+per-shot encoding a generic ffmpeg encoder does not have). There is
 deliberately **no lossy "archive" tier above INSANE**: true archival quality means
 keeping the source lossless, not spending more lossy bitrate.
 
@@ -184,7 +204,7 @@ keeping the source lossless, not spending more lossy bitrate.
 For a given file the target bitrate is:
 
 ```
-target_kbps = tier_bpp × pixels × fps × codec_factor ÷ 1000
+target_kbps = tier_bpp × pixels × priced_fps(fps) × codec_factor ÷ 1000
 target_kbps = max(BITRATE_FLOOR, target_kbps)      # floor 1500 kbps
 target_kbps = min(target_kbps, source_kbps)        # never inflate a source
 ```
@@ -193,11 +213,11 @@ target_kbps = min(target_kbps, source_kbps)        # never inflate a source
 quality at less bitrate, with the advantage growing at higher resolution (validated
 against coding-efficiency studies — theoretical ~50%, practical ~25–40% at HD):
 
-| Output resolution | H.265 factor | ≈ saving vs H.264 |
-|---|---|---|
-| ≤ 1080p | 0.60 | 40% |
-| ≤ 4K | 0.50 | 50% |
-| > 4K | 0.45 | 55% |
+| Output resolution | H.265 software factor | ≈ saving vs H.264 | H.265 hardware factor | ≈ saving vs H.264 |
+|---|---|---|---|---|
+| ≤ 1080p | 0.60 | 40% | 0.80 | 20% |
+| ≤ 4K | 0.50 | 50% | 0.667 | 33% |
+| > 4K | 0.45 | 55% | 0.60 | 40% |
 
 **Critically, the target is a function of the tier and the source's pixels/fps — NOT
 a fraction of the source's current bitrate.** This is what fixed the original bug:
@@ -362,12 +382,13 @@ for the pair that a compliant 30 s run put at 0.678; the shipped number is the 3
 per arm and flags a divergent share; it flagged the 20 and 15 fps arms on its own, which
 were then re-measured with `scenecut=0`, a pinned keyint, and non-I frames only.
 
-## Frame size: a cap on height, priced into the target
+## Frame size: a cap on the short edge, priced into the target
 
 The walkthrough's **Frame Size** question (and `--max-height` on the CLI) caps the
-output **height** in vertical pixels — the "p" in 1080p. The aspect ratio is always
+output frame's **short edge**, the "p" in 1080p: the height for a landscape source,
+the width for a portrait one (`capped_dims`, `vtc/model.py`). The aspect ratio is always
 kept, and nothing is ever upscaled: a source already at or below the cap is encoded
-at its own size, so a 1080p cap over a mixed library only touches what is taller.
+at its own size, so a 1080p cap over a mixed library only rescales what is larger.
 
 Because a tier is a *density*, the cap is a quality control and not a cosmetic one.
 The target is struck against the frame that is about to be **written**, not the one
@@ -376,13 +397,14 @@ being read:
 ```
 capped_dims(3840, 2160, 1080) -> (1920, 1080)    # landscape: the height is capped
 capped_dims(2160, 3840, 1080) -> (1080, 1920)    # portrait:  the width is capped
-target = bpp × (1920 × 1080) × fps × codec_factor(1920×1080)
+target = bpp × (1920 × 1080) × priced_fps(fps) × codec_factor(1920×1080)
 ```
 
 Capping 4K at 1080p quarters the pixels, so it quarters the bitrate at the *same*
 bits per pixel — the same picture quality in roughly a quarter of the bytes. (The
-codec factor moves too: a downscaled 4K file now earns the HD HEVC factor, 0.60,
-rather than the 4K one, 0.50 — so the real ratio is `4 × 0.50/0.60 ≈ 3.3×`.) The
+codec factor moves too: a downscaled 4K file earns the HD H.265 factor rather than
+the 4K one, 0.60 against 0.50 in software and 0.80 against 0.667 in hardware, so the
+ratio is ≈ 3.3× on either path.) The
 `-vf scale=W:H:flags=lanczos` filter, the target, and the reported bpp all come from
 the same `capped_dims()` call, so the report cannot disagree with the file.
 
@@ -391,9 +413,10 @@ Two consequences worth knowing:
 - **A cap is not a licence to re-encode.** The gates below are unchanged, so a tall
   file already *below* the capped target is still left alone: rescaling it could not
   clear the minimum-saving bar, and would spend a generation of quality for nothing.
-- **It cannot reach `modern` sources.** H.265/AV1/VP9 files are never transcoded (see
-  below), so a 4K HEVC file stays 4K however the cap is set. A cap only reaches files
-  the engine was already willing to re-encode: H.264 and legacy codecs.
+- **It does not reach `modern` sources by default.** H.265/AV1/VP9 files are not
+  transcoded unless the opt-in bloated-modern re-encode below selects them, so with
+  that option off a 4K HEVC file stays 4K however the cap is set. A cap reaches only
+  files the engine re-encodes: H.264, legacy codecs, and modern files the opt-in picks.
 
 A remux is a stream copy and cannot be rescaled at all, so a frame-size cap never
 applies to one. Changing the cap is part of the ledger signature, so a library that
@@ -402,20 +425,28 @@ a previous run left alone is re-evaluated rather than read as already done.
 ## The re-encode gate: converge, don't re-cut
 
 A source is re-encoded **only if it is more than 10% over its tier target**
-(`TIER_OVER_TOLERANCE = 1.10`):
+(`TIER_OVER_TOLERANCE = 1.10`, Settings → Re-encode tolerance) **and** the target is
+far enough below it to clear the minimum-saving bar (`pipeline.decide`):
 
 ```
-if source_kbps <= target_kbps × 1.10:  skip  ("already at/under <TIER> target")
-else:                                  encode to the target
+worth = source_kbps > target_kbps × 1.10  and  target_kbps <= source_kbps × (1 − bar)
+if worth:   encode to the target
+else:       skip — SKIP_UNDER_TIER when source_kbps < target_kbps × 0.90,
+                   otherwise SKIP_AT_TIER
 ```
+
+A non-MP4 H.264 file that is not worth encoding is remuxed instead when remuxing is on.
+On a hardware run a file that passes `worth` faces one more test before encoding, the
+whole-file gate described under *Minimum saving* below.
 
 Because a first-pass encode lands at or under the target, the next run sees the file
 as at-tier and leaves it alone — the process **converges after one encode** instead
 of nibbling forever. Already-efficient sources (below target) are simply left alone;
 there is no separate "bpp skip floor" any more — the tier target *is* the floor.
 
-H.265/AV1/VP9 sources are classified `modern` and never transcoded (that would only
-add a generation of loss); they are only remuxed losslessly into MP4 if asked.
+H.265/AV1/VP9 sources are classified `modern` and are not transcoded by default (that
+would add a generation of loss); they are remuxed losslessly into MP4 if asked. The
+opt-in exception follows.
 
 **Verified at 4K, 2026-09-12.** The bands were fitted at 1080p, so convergence at 4K was
 an assumption. Measured with the shipping shape (capped CRF at the band, `-maxrate` and
@@ -472,8 +503,9 @@ AV1 is the third output codec, and the one with the sharpest trade-offs: the mos
 efficient of the three and the least widely playable. It is offered, never assumed —
 H.265 remains the suggested default.
 
-**Efficiency factors** sit 25% below the H.265 ones (`AV1_FACTOR_HD` 0.45 vs 0.60, and
-so on), the conservative end of SVT-AV1's published 20–40% advantage over x265. That
+**Efficiency factors** sit 25% below the H.265 software ones (`AV1_FACTOR_HD/4K/8K` =
+0.45 / 0.38 / 0.34 against 0.60 / 0.50 / 0.45). They are derived from the H.265
+factors, not measured, so they assert the same ~25% gap at every resolution. This is the conservative end of SVT-AV1's published 20–40% advantage over x265. That
 number is only honest at a preset that earns it, so `AV1_PRESET` and those factors move
 together — encoding faster would quietly under-deliver the quality the tier promises.
 Preset 6 is the balance point.
@@ -594,8 +626,9 @@ usually produces a much smaller file at the same quality — neither is simply b
 which is why the app measures rather than recommends.
 
 The rates it learns go into the same store everything else reads, ranked: a real run of
-the library beats a benchmark of it, which beats a five-second preview clip, which
-beats the shipped constants. Each is labelled, so the app can say where its number came
+the library beats a benchmark of it, which beats a five-second preview clip. Only the
+pre-run quote and the countdown fall back further, to the shipped constants (see *How
+long it will take*). Each is labelled, so the app can say where its number came
 from. Benchmarks run sequentially and file under `jobs=1`; a run at higher concurrency
 falls back to that measurement rather than to the constants, and the in-run correction
 closes the rest.
@@ -634,9 +667,12 @@ faster; software often produces a far smaller file at the same tier. Neither is 
 ## How long it will take
 
 The app quotes a time in three places — the "about N hours" before you commit, the
-countdown during a run, and the modern re-encode review — and they are all the same
-arithmetic, `pipeline.encode_seconds()`. A review promising ten hours beside a clock
-counting forty is a bug nobody finds until 3am.
+countdown during a run, and the modern re-encode review. All three divide the same unit
+of work (`pipeline.encode_work`, below) by the same measured rate (`_encode_rate` in
+`vtc/webapp.py`), so a review cannot promise ten hours beside a clock counting forty.
+The pre-run quote and the countdown price each file with `pipeline.encode_seconds()`;
+the modern review sums the shortlist's work and divides by rate × `jobs`. A remux is
+priced at a flat 10 s (`REMUX_S`), a skip at 0.1 s.
 
 **The unit is output pixel-frames per second**, not minutes of video
 (`pipeline.encode_work` = width × height × fps × duration). An encoder is a
@@ -681,14 +717,12 @@ Measured accuracy, hardware VideoToolbox, synthetic content:
 | 1080p30 | 2160p30 (4× the pixels) | +8% |
 | 1080p30 | 1080p60 (2× the frames) | +1% (the old fps-blind model: −49%) |
 
-Before the first run there is nothing to measure, so two fallbacks stand in, in order:
-a tier preview clip (a real encode at the real settings, but five seconds of it, mostly
-start-up — rough, and labelled "a sample encode"), then constants measured once on an
-M-series Mac (6.0× realtime hardware, 0.82× software, at 1080p30). At the reference
-30fps those constants reproduce the older duration÷speed model exactly, so nothing was
-silently re-rated when this changed.
-
-Where no estimate is possible at all, the app says so rather than inventing a number.
+Before the first run there is no run rate, so fallbacks stand in, in order: a benchmark
+(`--benchmark`, or Settings in the app), then a tier preview clip (a real encode at the
+real settings, but five seconds of it, mostly start-up — rough, and labelled "a sample
+encode"). If none of those exists, the pre-run quote and the countdown use constants
+measured once on an M-series Mac (6.0× realtime hardware, 0.82× software, at 1080p30),
+and the modern re-encode review shows no time at all rather than quote those constants.
 
 ### The countdown during a run
 
@@ -799,7 +833,9 @@ source is usually easy content, a fat one usually hard), not on a genre label.
   median rather than a constant: **bisect to match a bitrate, do not single-step.**
 - **Hardware (VideoToolbox)** — `-b:v <target>` only (no true CRF). Here the tier
   bitrate *is* the quality knob, which is why the bpp calibration matters most on this
-  path.
+  path. Hardware H.265 is given 1.33× the software target (`HW_HEVC_SCALE`, see the
+  codec-factor table above), and measured 0.97–1.00 of its target on five 1080p clips (11 Oct 2026; `HW_LANDING`
+uses the lowest, 0.97).
 
 ### The `--tune` options, audited
 
@@ -851,49 +887,129 @@ at a fixed CRF on real clips:
 that animation does not have: `deblock 1:1:1` and psy-rd cut to 0.40. A big rate drop
 is the signature of it being applied to the wrong content.
 
-The minimum saving (`min_saving_ratio`) is applied twice. Before encoding, a file
-whose predicted saving is under the bar is skipped. After encoding, the finished file
-is kept if it saves at least the bar less the convergence margin
-(`RunConfig.keep_ratio`; with the default 10% tolerance, a 25% bar keeps a file that
-came out 22.5% smaller). The prediction is accurate to well under 1% at full target
-but not exact, and without the margin a file predicted at 26% that landed at 24.5% was
-encoded in full and discarded: 14 of 160 hardware encodes on Beast, 25-26 Oct 2026,
-all 23.8-24.8% smaller. The bar can be any whole percentage from 1 to 90 (the
-walkthrough's Custom option, or `--min-saving`).
+## Minimum saving: before and after encoding
+
+The minimum saving (the bar; `min_saving_ratio` = 1 − bar, default bar 25%) is applied
+before encoding and again to the finished file.
+
+**Before encoding** (`pipeline.decide`):
+
+1. **Video test, every encoder.** The tier target must be at or below
+   `source_kbps × (1 − bar)`. This compares video bitrates only.
+2. **Whole-file test, hardware only** (`_whole_file_worth`). Audio and subtitles are
+   copied as they are, so a file whose video would shrink enough can still miss the bar
+   as a whole file. Hardware lands on its target, so the output size is predicted at
+   `target × HW_LANDING` (0.97) plus the carried-over streams. A file predicted under the
+   bar is skipped as "saving too small", or remuxed instead when it is a non-MP4 file
+   and remuxing is on. Files picked out for software are exempt.
+3. **Trial memory, software and hardware** (`Ledger.trial_says_skip`). Software capped CRF
+   often lands far below its ceiling, so it is not predicted. Instead, a shrink that was
+   encoded and discarded is recorded in `.vtc_trials.log` beside the ledger, with its
+   target and result. A trial is keyed by the file (path, size, mtime) and by what shapes
+   its output size: codec, hardware or software, audio policy and frame cap. A later run
+   skips the file when its target is no higher than the recorded one (2% slack) and the
+   recorded result would still not be kept today, with the note "encoded on &lt;date&gt; and
+   only N% smaller — not tried again". The trial file lives and dies with the ledger:
+   `--no-ledger` (or the app's history switch off) disables it, and Clear history empties it.
+
+**After encoding** (`pipeline.process_file`), a shrink is kept if
+`out_bytes ≤ src_bytes × keep_ratio` (`RunConfig.keep_ratio`):
+
+```
+margin     = tier_over_tolerance − 1          # Settings → Re-encode tolerance, default 10%
+keep_ratio = 1 − bar × (1 − margin)           # 25% bar, 10% tolerance → kept at 22.5% smaller
+```
+
+The margin is the Re-encode tolerance setting, not a fixed 10%: at a 20% tolerance a
+25% bar keeps a file 20% smaller. Without a margin, a file predicted at 26% that landed
+at 24.5% was encoded in full and discarded: 14 of 160 hardware encodes on Beast,
+25–26 Oct 2026, all 23.8–24.8% smaller. A file discarded under a stricter rule than the
+current one is reopened even when the ledger records it as done
+(`Ledger.trial_would_keep`).
+
+**Range of the bar.** In the app the walkthrough offers 15%, 25%, 40% or Custom; Custom
+accepts a whole percentage from 1 to 90, and an empty box means 25%. On the CLI
+`--min-saving` is a fraction (0.25 = 25%) and is not range-checked; the interactive
+prompts offer 25%, 15%, 35% or none (0, keep any successful encode).
+
+## What else protects the original
+
+- **Transcodes (legacy codecs)** target 0.85 × the source's video bitrate, scaled down
+  with the frame when a cap applies (`pipeline.decide`). A transcode is discarded if it
+  comes out larger than 1.005 × the source file (`_TRANSCODE_GROW_TOLERANCE`).
+- **Remuxes** have no size test: a stream copy is the same picture.
+- **Validity.** Before the original is touched the new file is probed: it must have a
+  video stream and a duration of at least 95% of the source's. Otherwise the temp is
+  deleted, the file is reported as an ERROR and the original is left as it was.
+- **Free space.** Before each encode both the local scratch folder and the destination
+  must have the predicted output size × 1.05 + 256 MB free (`pipeline.space_needed`).
+  When either is short, the run pauses with a banner naming the volume, the free space
+  and the space needed, polls every 10 s, and continues when room appears
+  (`netmove.wait_for_space`). A disk that fills during the final copy waits the same way
+  and retries; a disk that reports free space but refuses the write three times fails
+  that file with the original untouched.
+- **Second generation.** A file carrying VTC's own tags is never re-encoded
+  (`SKIP_SECOND_GEN`).
 
 ## Resume ledger
 
 Every file that reaches a terminal (non-error) decision is recorded in
-`.vtc_processed.log` at the scan root, as:
+`.vtc_processed.log` at the scan root, except `DEFER_MODERN`, as:
 
 ```
 <settings-signature>\t<abspath>\t<size>\t<mtime>
 ```
 
-The signature is `TIER|CODEC|rmx?|xc?|outputmode`, with `|bppN` appended when the
-tier has been retuned (only then, so history written before per-tier bpp existed
-still matches). On a re-run:
+The signature (`RunConfig.settings_signature`, `vtc/config.py`) is
+`TIER|CODEC|rmx0/1|xc0/1|outputmode`, followed by these tokens:
 
-- **Same settings** → recorded files are skipped without re-probing (fast resume,
-  e.g. after `touch /tmp/hevc_stop` stops a run mid-way).
-- **Changed settings** (different tier/codec/options) → signature differs, so
-  everything is re-evaluated.
+| Token | Appended when |
+|---|---|
+| `bpp<N>` | the tier's bpp has been retuned |
+| `enc<hardware/software>` | the encoder is not `auto` |
+| `maxh<N>` | a frame-size cap is set |
+| `sav<N>` | the saving bar is not 25% |
+| `mod<X>+<codecs>` | the bloated-modern re-encode is on |
+| `fps0.322` | always (the fps exponent, so a re-fit invalidates history) |
+| `hwf0.80` | the run encodes H.265 in hardware |
 
-Correctness does not depend on the ledger — the absolute-target gate already prevents
-re-cutting. The ledger is a resume/speed optimisation. Disable with `LEDGER=0`;
-relocate with `LEDGER_FILE=...`.
+A file picked out for software gets `|sw` on its own key. On a re-run:
+
+- **Same settings** → recorded files are skipped without re-probing (fast resume after
+  a run is stopped with Stop in the app or Ctrl-C on the CLI). The exception is a file
+  whose recorded trial (see *Minimum saving*) would be kept under today's bar; it is
+  looked at again.
+- **Changed settings** → the signature differs, so everything is re-evaluated. This
+  costs a re-probe, not a re-encode: only files over the new target encode.
+
+The absolute-target gate prevents re-cutting on its own; the ledger makes resume fast.
+The trial memory beside it, `.vtc_trials.log`, is what stops a discarded encode from
+repeating, and it is off whenever the ledger is. Disable with `--no-ledger`; relocate
+with `--ledger-file PATH`; empty both files with `--clear-history`.
 
 ## Knobs
 
 Model constants live in `vtc/model.py` and per-run settings in `vtc/config.py`
-(`RunConfig`); the CLI exposes them as flags.
+(`RunConfig`). A dash in the CLI column means the setting is in the app's Settings only,
+or is a constant.
 
 | Constant / setting | Default | Meaning | CLI |
 |---|---|---|---|
+| output codec | H.265 | `h265`, `h264` or `av1` | `--codec` |
+| tier | EXCELLENT | quality tier | `--tier` |
 | `tier_bpp` | the tier's own anchor | per-tier density override (Advanced settings → Quality tiers) | `--bpp` |
-| `TIER_OVER_TOLERANCE` | 1.10 | re-encode only if source is >10% over target | — |
+| `min_saving_ratio` | 0.75 (a 25% bar) | 1 − the minimum saving | `--min-saving FRACTION` |
+| `max_short_edge` | 0 (off) | frame-size cap on the short edge, in pixels | `--max-height` |
+| `TIER_OVER_TOLERANCE` | 1.10 | re-encode only if source is >10% over target; also the keep margin after encoding | — |
 | `BITRATE_FLOOR_KBPS` | 1500 | never target below this (kbps) | — |
-| `HEVC_FACTOR_HD/4K/8K` | 0.60 / 0.50 / 0.45 | H.265 bitrate vs H.264 at same quality | — |
+| `HEVC_FACTOR_HD/4K/8K` | 0.60 / 0.50 / 0.45 | software H.265 bitrate vs H.264 at same quality | — |
+| `HW_HEVC_SCALE` | 0.80 / 0.60 | multiplier on the H.265 factors for a hardware H.265 run | — |
+| `HW_LANDING` | 0.97 | where a hardware encode is predicted to land against its target | — |
+| `AV1_FACTOR_HD/4K/8K` | 0.45 / 0.38 / 0.34 | AV1 bitrate vs H.264 at same quality | — |
+| `FPS_PRICE_ANCHOR` / `FPS_PRICE_EXPONENT` | 24 / 0.322 | frame-rate pricing curve | — |
+| bloated-modern re-encode | off; 2.0× target; `hevc, vp9`; 0 = all | opt-in, bar, eligible codecs, files per run | `--reencode-modern`, `--modern-over`, `--modern-codec`, `--modern-max` |
 | ignore rules | none | size / extension / filename rules that remove files from the scan | `--ignore-under/-over/-ext/-name` |
-| ledger enabled / file | on / `<scan>/.vtc_processed.log` | resume ledger toggle / path | `--no-ledger` / `--ledger-file` |
+| container / audio | auto / passthrough | output container and audio policy | `--container`, `--audio` |
+| ledger enabled / file | on / `<scan>/.vtc_processed.log` (trials in `.vtc_trials.log` beside it) | resume ledger and trial memory | `--no-ledger` / `--ledger-file` / `--clear-history` |
 | encoder backend | auto | hardware (VideoToolbox) vs software | `--encoder {auto,hardware,software}` |
+| parallel jobs | 1 | encodes at once | `--jobs` |

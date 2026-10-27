@@ -9,12 +9,13 @@ The tool never applies one dumb rule (like "half the bitrate") to every file. It
 1. **Reads the source video's information density** — not just bitrate, it looks at bitrate, resolution and frame rate → giving bits per pixel per frame.
 2. **Compares against an absolute tier target**, based on your quality requirement, it works out what *this* resolution/fps should cost at your chosen tier and only re-encodes a file that is **more than 10 % over** the density required for the quality you want at the resolution and frame rate you want (`SKIP: already at tier` otherwise). A file already at or under its target is left exactly as it is.
 3. **Converges instead of grinding files down.** Because the target is absolute, running the tool twice is safe: once a file has been brought to its tier, a second run sees it's at target and skips it. It never shaves the same file smaller and smaller across runs — which is what normal batch processing generally does. 
-4. **Never re-encodes an already-efficient codec** — H.265/AV1/VP9 are only ever remuxed, never transcoded (that just costs a generation of quality). Optimizing these codecs might be added in future.
-5. **Never wastes time.** It pre-scans each file, models the expected output size, and skips files that definitely won't meet your space-saving threshold before spending hours encoding them.
-6. **Verifies after encoding** — a shrink replaces the source only if the new file exists, is non-empty, and is meaningfully smaller than your minimum-saving threshold; otherwise the original stays and the file is reported.
-7. **Remembers what it did.** A resume ledger (`.vtc_processed.log` at the scan root) lets a re-run skip files already handled under the same settings, so a big job you stopped picks up where it left off.
-8. **Will never destroy subtitle tracks silently** — it preserves and embeds all subtitles if it can, or it uses sidecar `.srt` files when they cannot be embedded. It can optionally leave containers like MKV alone.
-9. **Fully configurable.**
+4. **Leaves already-efficient codecs alone by default.** H.265/AV1/VP9 sources are remuxed, not transcoded, because a re-encode costs a generation of quality. An opt-in (`--reencode-modern`, or Settings in the app) re-encodes H.265/VP9 files that are at least 2× over their tier target.
+5. **Skips encodes that cannot pay off.** A file is encoded only if its target bitrate is below the source by your minimum saving. On a hardware run the whole file (audio included) is predicted first, since hardware lands at 0.97–1.00 of its target; a file that would miss the bar is remuxed or skipped. A file already encoded once and thrown away for too small a saving is not encoded again at the same or a lower target (`.vtc_trials.log`, beside the ledger).
+6. **Verifies after encoding.** The new file must probe as valid video and play for at least 95% of the source's duration. A shrink must also be smaller by the minimum saving less the re-encode tolerance (default 10%: a 25% bar keeps a file 22.5% smaller); a legacy transcode must be no more than 0.5% larger than the source. Otherwise the original stays and the file is reported.
+7. **Remembers what it did.** A resume ledger (`.vtc_processed.log` at the scan root) lets a re-run skip files already handled under the same settings, so a big job you stopped picks up where it left off. A file thrown away under a stricter saving bar is tried again when the bar is lowered.
+8. **Waits for disk space.** Before each encode it checks the destination and the local scratch disk for the predicted size plus 5% plus 256 MB. A full disk pauses the run with a banner and resumes when space is freed.
+9. **Will never destroy subtitle tracks silently** — it embeds all subtitles if it can, writes sidecar `.srt` files for text tracks MP4 cannot embed, and switches to MKV to keep image-based tracks. It can optionally leave containers like MKV alone.
+10. **Fully configurable.**
 
 
 If you would like to know more details, read on...
@@ -82,16 +83,17 @@ To make it obvious what quality to expect, we compare to Netflix with full HD vi
 | **STELLAR** | 13.0 Mbps | 0.209 | ~7.8 Mbps | Above streaming, heading toward Blu-ray-lite — for films or grainy/high-motion material you want kept crisp and good for projectors. |
 | **INSANE** | 15.5 Mbps | 0.249 | ~9.3 Mbps | Near-transparent for anything sourced from streaming / WEB-DL. Past this, you may as well keep the original. |
 
-*Mbps shown are the tier's reference density, quoted H.264 at 1080p30 — and quoted is the word: the tool re-derives the real target for every file from its own resolution and frame rate. Frame rate is priced on a measured curve rather than multiplied straight in, so a 1080p30 file lands at 86% of the figure above (9.03 Mbps at EXCELLENT), and a 1080p24 file at exactly the curve's anchor. These figures are generated from `Tier` in `vtc/model.py`.*
+*Mbps shown are the tier's reference density, quoted H.264 at 1080p30; the tool derives the real target for every file from its own resolution and frame rate. Frame rate is priced on a measured curve rather than multiplied straight in, so a 1080p30 file lands at 86% of the figure above (9.03 Mbps at EXCELLENT), and a 1080p24 file at exactly the curve's anchor. The H.265 column is the software (libx265) factor, ×0.60; a hardware H.265 run gets ×0.80 at 1080p (EXCELLENT: 8.4 Mbps at the 1080p30 reference). These figures are generated from `Tier` and `HW_HEVC_SCALE` in `vtc/model.py`.*
 
 ### What the codec choice changes
 
 The **tier** fixes the quality; the **output codec** fixes how many bits that quality costs.
 
-- **H.265 / HEVC** *(default)* — reaches the same quality as H.264 at roughly **40–55% less bitrate**, the advantage growing with resolution. Plays on essentially all 2015-and-newer hardware. Pick this unless you have a specific reason not to.
+- **H.265 / HEVC** *(default)* — reaches the same quality as H.264 at less bitrate, the advantage growing with resolution: software (libx265) targets **40 / 50 / 55% less** at ≤1080p / ≤4K / above; hardware (VideoToolbox) targets **20 / 33 / 40% less**, because blind tests showed it needs more bits for the same picture. Plays on essentially all 2015-and-newer hardware. Pick this unless you have a specific reason not to.
+- **AV1** — software only on a Mac (SVT-AV1, preset 6). Targets 55 / 62 / 66% below H.264 at ≤1080p / ≤4K / above. The least widely playable of the three: decoding needs recent hardware.
 - **H.264 / AVC** — the universal baseline that direct-plays on virtually anything, but ~2× larger at the same quality and increasingly wasteful above 1080p. If you are streaming to many people or all sorts of devices, this offers maximum compatibility (all modern equipment, old TVs, projectors, ancient phones).
 
-EXCELLENT QUALITY: in H.264 it costs about 8.4 Mbps at 1080p24, in H.265 about 5.0 Mbps — same picture, 40% smaller.
+EXCELLENT at 1080p24: about 8.4 Mbps in H.264, 5.0 Mbps in software H.265, 6.7 Mbps in hardware H.265.
 
 ### How the target is computed
 ```
@@ -99,13 +101,13 @@ target_kbps = tier_bpp × pixels × priced_frame_rate × codec_factor ÷ 1000
 priced_frame_rate = 24 × (frame_rate / 24) ** 0.322
 ```
 
-- **codec_factor** is `1.0` for H.264. For H.265 it reflects HEVC's growing efficiency: **×0.60 ≤1080p, ×0.50 ≤4K, ×0.45 above** (a 40 / 50 / 55 % saving).
+- **codec_factor** is `1.0` for H.264. For software H.265 it is **×0.60 ≤1080p, ×0.50 ≤4K, ×0.45 above** (a 40 / 50 / 55 % saving); hardware H.265 multiplies these by 0.80/0.60 (`HW_HEVC_SCALE`), giving ×0.80 / ×0.667 / ×0.60. For AV1 it is ×0.45 / ×0.38 / ×0.34.
 - Clamped to a **floor of 1500 kbps**, and **never set above the source** — a file is only ever shrunk, never inflated.
 - The target is **absolute** — a function of the tier and the file's own pixels/fps, *not* a fraction of the file's current bitrate. This is what makes repeated runs safe (see [Why "thoughtful"](#why-thoughtful)).
 
-**Sanity anchors** (at the 24 fps anchor, where the encoder bands were calibrated): EXCELLENT @1080p → 8.4 Mbps H.264 / ~5.0 Mbps H.265; EXCELLENT @4K H.265 → ~16.8 Mbps. A 30 fps file gets ~7% more than these, a 50 fps file ~28% more — frame rate is priced on a curve, not multiplied in.
+**Sanity anchors** (at the 24 fps anchor, where the encoder bands were calibrated): EXCELLENT @1080p → 8.4 Mbps H.264 / ~5.0 Mbps software H.265; EXCELLENT @4K software H.265 → ~16.8 Mbps. A 30 fps file gets 7% more than these, a 50 fps file 27% more, a 60 fps file 34% more.
 
-**Honesty notes.** "Quality" assumes typical film/TV at 24–30 fps; very grainy material may want a tier up. 50/60 fps material is now priced on its own curve rather than linearly (a frame costs more bits at a lower frame rate), anchored at 24 fps where the encoder settings were calibrated. Software (libx264/libx265) uses quality-targeted capped-CRF — slightly better per bit than the hardware VideoToolbox encoder's plain bitrate targeting at the same target, though hardware like VideoToolbox is far faster. Streaming services hit their numbers with per-shot encoders you don't have, so these anchors sit a little above theirs on purpose. The full derivation lives in [`docs/quality-model.md`](docs/quality-model.md).
+**Honesty notes.** "Quality" assumes typical film/TV at 24–30 fps; very grainy material may want a tier up. 50/60 fps material is now priced on its own curve rather than linearly (a frame costs more bits at a lower frame rate), anchored at 24 fps where the encoder settings were calibrated. Software (libx264/libx265) uses quality-targeted capped-CRF and often lands below its ceiling. Hardware (VideoToolbox) has no CRF: it encodes at the target bitrate, and at the software H.265 target it scored 1.5–2.8 VMAF lower, which is why hardware H.265 gets ×1.33 the bits. Hardware is far faster. Streaming services hit their numbers with per-shot encoders you don't have, so these anchors sit a little above theirs on purpose. The full derivation lives in [`docs/quality-model.md`](docs/quality-model.md).
 
 
 ## What gets encoded
@@ -115,8 +117,8 @@ The scan covers `.mkv`, `.mp4`, `.mov`, `.avi`, `.webm`, `.m4v`, `.ts`, `.wmv`, 
 | Source codec | Action |
 |---|---|
 | **H.264** (`h264`/`avc`) | **Shrink** if it's fat and worth it (see below). If it's already efficient but sits in a non-MP4 container, it's **remuxed** to MP4 instead - so you get better compatibility and no loss of quality. |
-| **H.265 / AV1 / VP9** (modern, efficient) | **Never transcoded** — re-encoding these only costs a generation of quality. If in a non-MP4 container they're **remuxed** losslessly into MP4; if already MP4, left alone. |
-| **Legacy / MP4-incompatible** (MPEG-2, VC-1, Xvid/DivX, WMV, MS-MPEG4, …) | **Transcoded** to your chosen codec at **maximum fidelity** (quality-targeted CRF capped at the *source's own* bitrate, so quality is preserved rather than squeezed to a tier) and written as MP4. |
+| **H.265 / AV1 / VP9** (modern, efficient) | **Not transcoded** by default — re-encoding these costs a generation of quality. If in a non-MP4 container they're **remuxed** losslessly into MP4; if already MP4, left alone. Opt-in: bloated H.265/VP9 files (≥2× over target) can be re-encoded, worst first, with an optional per-run file budget. |
+| **Legacy / MP4-incompatible** (MPEG-2, VC-1, Xvid/DivX, WMV, MS-MPEG4, …) | **Transcoded** to your chosen codec at a higher-fidelity setting (CRF two below the tier's band, three for AV1, preset slow), capped at **85% of the source's bitrate** rather than at a tier target. Written as MP4, or MKV when a track needs it. |
 | **Mezzanine / other** (ProRes, DNxHD, FFV1, raw, …) | Left untouched. |
 
 The last two behaviours are opt-in, asked once at startup:
@@ -124,7 +126,7 @@ The last two behaviours are opt-in, asked once at startup:
 - *"If possible, convert files into MP4 for maximum compatibility with NO loss of quality?"* — the lossless **remux** (a fast `-c copy`, no re-encode; also fixes MP4 faststart). Default yes.
 - *"If a file uses a codec incompatible with MP4, transcode it with maximum fidelity and convert it to MP4?"* — the legacy **transcode**. Default yes.
 
-The **minimum-saving** gate is a second safety net: even when a file is over target, the re-encode is only *kept* if the output turns out to be smaller by at least your threshold. It's codec-aware — an H.265 re-encode genuinely worth doing normally clears this comfortably, so its default is **25 %**; H.264→H.264 only trims fat, so its default is **15 %**. The gate applies only to a shrink — a remux (lossless) and a compatibility transcode (fidelity-first) are kept regardless of size.
+The **minimum saving** (default **25 %**; the app offers 15 %, 25 %, 40 % or a custom 1–90 %) is applied twice. Before encoding, a file whose target is not below the source by the bar is not encoded. After encoding, a shrink is kept only if it is smaller by the bar less the re-encode tolerance (default 10 %, so a 25 % bar keeps a file 22.5 % smaller). The app suggests 15 % for H.264 (a trim) and 25 % for H.265/AV1. A remux (lossless) is kept regardless of size; a compatibility transcode is kept unless it is more than 0.5 % larger than the source.
 
 At the end of the run a **space-saved** summary reports the total original size, new size, and bytes/percent saved across every file replaced.
 
@@ -132,13 +134,14 @@ At the end of the run a **space-saved** summary reports the total original size,
 
 **Video profiles.** H.265 output uses the `main` profile — or `main10` when the source is 10-bit — tagged `hvc1` so Apple players recognise it. AV1 output is always 10-bit, even from an 8-bit source — 10-bit is part of AV1's Main profile so it costs nothing in compatibility — and runs SVT-AV1's subjective tune with variance boost, capped-CRF like the H.26x paths. Film-grain synthesis is deliberately **off**: it has the decoder invent a noise pattern that was never in the source, and this tool's first rule is never to make a file worse — fabricating detail is a different act from keeping it. H.264 output forces 8-bit `yuv420p` + High profile for maximum player compatibility.
 
-**Audio.** All audio tracks are stream-copied untouched (original codec, channels and quality preserved). Only if the audio codec can't live in an MP4 container does the script fall back to re-encoding to AAC at 384 kbps.
+**Audio.** By default (passthrough) all audio tracks are stream-copied untouched. When a track can't go into MP4 cleanly (DTS, TrueHD, PCM), the automatic container keeps the file as MKV so the audio is copied; with MP4 forced and that exception switched off, the audio is converted to AAC at 256 kbps (≤2 channels) or 448 kbps (more). Other policies: AAC, AC-3, or FLAC (FLAC forces MKV).
 
 **Subtitles.**
 
 - **Text tracks** (SRT, ASS/SSA, WebVTT — typical in MKVs) are embedded into the MP4 as `mov_text`, all of them.
 - If embedding fails, each text track is **extracted to a sidecar `.srt`** next to the output (`Name.eng.srt`, or `Name.1.eng.srt`, `Name.2.ger.srt`… when there are several) — Plex, VLC and Infuse pick these up automatically.
-- **Image-based tracks** (PGS from Blu-ray, DVD/DVB bitmaps) can't exist in MP4 and can't become `.srt` without OCR. They are necessarily dropped from the output — **but the original file is then archived instead of deleted, even if you chose "delete originals"** (to `originals/` if you configured an archive folder, else `archived/` in the source root), so nothing is irrecoverably lost.
+- **Image-based tracks** (PGS from Blu-ray, DVD/DVB bitmaps) can't exist in MP4 and can't become `.srt` without OCR. By default the output is written as MKV so they are kept. With MP4 forced and that exception off (`--container mp4 --drop-image-subs`) they are dropped from the output, **and the original file is then archived instead of deleted, even if you chose "delete originals"** (to the archive folder, `<scan root>/originals` unless you set another), so nothing is irrecoverably lost.
+- **Subtitle filters** (app Settings): keep only chosen languages and/or kinds (normal, forced, hearing-impaired).
 - Every one of these events is explained in the run report at the end.
 
 ## Two ways to run it
@@ -196,10 +199,18 @@ CI on a version tag, with per-platform code-signing/notarization instructions).
 Recipient install + first-launch notes live in
 [`packaging/APP_README.txt`](packaging/APP_README.txt).
 
-In the window: choose a media folder, answer the questions on the left (codec,
-tier, minimum saving, compatibility, encoder, originals), and when every section
-is set the finished configuration comes to the centre — click any setting there to
-change it, then Start. Nothing is written until you do.
+In the window: choose a media folder, answer the seven questions on the left
+(codec, quality tier, frame size, minimum saving, encoder, destination, ignore
+rules), and when every section is set the finished configuration comes to the
+centre — click any setting there to change it, then Start. Nothing is written until
+you do. How non-MP4 files are handled is asked after the scan when the folder
+contains any, and lives in Settings. The quality previews encode a sample of the
+largest file with the run's codec and encoder; tiers that would leave that file
+alone are marked.
+
+**Utilities** (File health, Faststart) scan a folder and fix what they find.
+**A fix replaces the file in place, with no archive copy**, whatever the
+Destination setting says; a fix that changes the container deletes the original.
 
 ## The CLI
 
@@ -209,11 +220,15 @@ vtc [SRC] [options]     # or, from source: python -m vtc.cli [SRC]
 ```
 
 `SRC` is the directory to scan recursively; omit it (or pass `-i`) for the
-interactive prompts. Everything the app asks is a flag:
+interactive prompts. The main settings are flags (subtitle filters, audio bitrates,
+the keep-format and leave-non-MP4 options, and the Video tuning numbers are app-only):
 
 **Quality** — `--codec {h265,h264,av1}` · `--tier {ok,good,excellent,stellar,insane}` ·
-`--min-saving 0.25` (fraction a shrink must save to be kept) · `--bpp 0.12`
-(retune the chosen tier's density — see [the quality model](docs/quality-model.md)).
+`--min-saving 0.25` (fraction a shrink must save; kept down to 22.5 % at 0.25) · `--bpp 0.12`
+(retune the chosen tier's density — see [the quality model](docs/quality-model.md)) ·
+`--max-height 1080` (cap the output frame's short edge; nothing is upscaled).
+**Bloated modern sources** — `--reencode-modern` · `--modern-over 2.0` ·
+`--modern-codec hevc` (repeatable; default hevc, vp9) · `--modern-max N`.
 **Ignore rules** — `--ignore-under MB` · `--ignore-over MB` · `--ignore-ext .avi` ·
 `--ignore-name sample` (both repeatable). An ignored file is left out of the scan
 entirely: it is never probed, counted, estimated or reported.
@@ -227,40 +242,46 @@ hardware run — the GUI offers this as a tick-list after the scan).
 **Other** — `--dry-run` (decide + report, encode nothing) · `--no-ledger` /
 `--ledger-file` · `--clear-history` (empty the resume ledger first) ·
 `--ffmpeg` / `--ffprobe` (override the binaries) · `--version`.
+**Utilities** — `--faststart` / `--health` (report only) · `--fix` (repair in place,
+no archive) · `--deep` (with `--health`: decode 20 s of each file; with `--fix` it
+also allows an index rebuild and a re-encode). **Benchmark** — `--benchmark`
+· `--benchmark-samples 2` · `--benchmark-seconds 30`.
 
 Run `vtc --help` for the full list and defaults.
 
-### Graceful stop
+### Stopping a run
 
-```bash
-touch /tmp/hevc_stop   # finish current file(s), skip the rest
-rm /tmp/hevc_stop      # clear the stop flag to resume/re-run
-```
+In the app, **Stop after current file** (with parallel jobs, **Stop after the N files in flight**) finishes those and skips the rest; **Stop now**
+kills the encodes in flight (their originals are untouched). In the CLI, Ctrl-C
+interrupts the run. Either way the ledger lets the next run continue where this
+one stopped.
 
 ## Bitrate model (the maths)
 
 ```
 tier_bpp     = ref_mbps × 1e6 ÷ (1920 × 1080 × 30)          # per-tier constant
-codec_factor = 1.0 (H.264) | 0.60 ≤1080p / 0.50 ≤4K / 0.45 >4K (H.265)
+codec_factor = 1.0 (H.264)
+             | 0.60 ≤1080p / 0.50 ≤4K / 0.45 >4K (software H.265; hardware ×0.80/0.60)
+             | 0.45 / 0.38 / 0.34 (AV1)
 target_kbps  = tier_bpp × pixels × priced_frame_rate × codec_factor ÷ 1000
 target_kbps  = min(source_kbps, max(BITRATE_FLOOR, target_kbps))   # floored; never inflate
 ```
 
 A source is re-encoded **only when** `source_kbps > target_kbps × TIER_OVER_TOLERANCE` (default `1.10`); otherwise it's left at tier. The target depends only on the tier and the file's own resolution/frame rate — never on the file's current bitrate — so repeated runs converge instead of shrinking a file again and again.
 
-If the source bitrate cannot be probed, the tier target for that resolution is used as a safe fallback and the file is flagged in the run report. The full rationale, calibration and validation live in [`docs/quality-model.md`](docs/quality-model.md).
+The video bitrate is taken from the stream, else from the container total less the audio. If no bitrate is known at all, the file is not shrunk (it is still remuxed if it sits in a non-MP4 container). The full rationale, calibration and validation live in [`docs/quality-model.md`](docs/quality-model.md).
 
 ## Encoding strategy
 
-Attempts are ordered so a normal file takes exactly one pass: embed text subs + stream-copy audio → then AAC audio fallback → then (only if subtitles were the problem) the same two without embedded subs, followed by sidecar `.srt` extraction.
+Attempts are ordered so a normal file takes exactly one pass. MP4: embed text subs with the audio policy's first attempt → the AAC fallback → (only if subtitles were the problem) the same without embedded subs, followed by sidecar `.srt` extraction. MKV: every kept track is mapped in and only the audio attempts vary.
 
-On macOS, VideoToolbox hardware encoding is used when available. Otherwise — or with `--encoder software` — `libx265` / `libx264` runs `preset=medium` at **the CRF band measured for that tier** (x265 24 / 21 / 19 / 18 / 16 and x264 21 / 18 / 16 / 15 / 14, from OK to Insane; a TRANSCODE pass sits two lower still), quality-targeted but capped **at** the tier target with a tight `-maxrate` / `-bufsize` (≈1 s). Capping at the target rather than above it is what lets a software re-encode land at tier and be recognised as done on the next run, so repeated runs converge.
+On macOS, VideoToolbox hardware encoding is used when available. Otherwise — or with `--encoder software` — `libx265` / `libx264` runs `preset=medium` at **the CRF band measured for that tier** (x265 24 / 21 / 19 / 18 / 16 and x264 21 / 18 / 16 / 15 / 14, from OK to Insane; a TRANSCODE pass sits two lower still, at `preset=slow`). SVT-AV1 runs preset 6 (4 for a transcode) at 32 / 28 / 24 / 21 / 19, with `mbr-overshoot-pct=10`. All are quality-targeted but capped **at** the tier target with a tight `-maxrate` / `-bufsize` (≈1 s). Capping at the target rather than above it is what lets a software re-encode land at tier and be recognised as done on the next run, so repeated runs converge.
 
-Output always includes `-movflags +faststart` so files are immediately streamable.
+MP4 output always includes `-movflags +faststart` so files are immediately streamable.
 
 ## Run report
 
-At the end of each run the script prints a consolidated report of anything that needs your attention:
+At the end of each run the CLI prints a consolidated report of anything that needs your attention:
 
 ```
 ══════════════════════════════════════════════════════════
@@ -269,10 +290,10 @@ At the end of each run the script prints a consolidated report of anything that 
    WARN  = worth a manual check
    ERROR = file could not be converted; source untouched
 ══════════════════════════════════════════════════════════
-  [NOTE: original archived to /Volumes/NAS/Movies/archived instead of deleted — 2 image-based subtitle track(s) (hdmv_pgs_subtitle) cannot be carried into MP4]
+  [NOTE: original archived to /Volumes/NAS/Movies/originals instead of deleted — 2 image-based subtitle track(s) (hdmv_pgs_subtitle) cannot be carried into MP4]
     /Volumes/NAS/Movies/BluRayRip.mkv
 
-  [ERROR: encode failed (both audio-copy and AAC fallback) — file skipped]
+  [ERROR: encoded file failed validation (only 1840s of 2710s written (truncated)) — original left untouched]
     /Volumes/NAS/Movies/Problematic.mp4
 
 ══════════════════════════════════════════════════════════
@@ -281,9 +302,9 @@ At the end of each run the script prints a consolidated report of anything that 
 | Label | Meaning |
 |-------|---------|
 | `NOTE` (subtitles) | Subtitle tracks couldn't all be carried over; explains where the original went (archived, kept) or that sidecar `.srt` files were written. |
-| `WARN` (bitrate) | Source bitrate could not be probed; the tier target was used. Worth a manual check. |
-| `WARN` (output) | Output file missing or empty after the encode — source was not deleted. |
-| `ERROR` | All encode strategies failed; the source file was left untouched. |
+| `NOTE` (not tried again) | Encoded on an earlier run and too small a saving; not encoded again at the same target. |
+| `WARN` (unreadable) | ffprobe could not read the file; it may be corrupt or truncated. |
+| `ERROR` | The encode failed, the new file failed validation, the destination refused the write, or an unexpected error occurred. The source file was left untouched. |
 
 ## License
 

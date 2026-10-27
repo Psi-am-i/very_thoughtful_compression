@@ -18,6 +18,9 @@ From the repo root:
 packaging/build_gui_app.sh
 ```
 
+⚠️ The script's first step `pkill`s any running copy of the app, which ends a live
+encode session. Quit the app (or wait for its run to finish) before building.
+
 Outputs:
 - `packaging/dist-gui/Very Thoughtful Compression.app` — the app
 - `packaging/dist-gui/VeryThoughtfulCompression.zip` — **send the zip** (macOS
@@ -95,8 +98,8 @@ spctl --assess --type execute --verbose "$APP"   # should say "accepted / Notari
 
 To wire signing into the build itself, add `codesign_identity` /
 `entitlements_file` to the `BUNDLE(...)` in `packaging/vtc-gui.spec` and notarize
-the result. (Bundling an x86_64 ffmpeg is fine under a hardened runtime — it is a
-separate signed executable, not a loaded library.)
+the result. (The bundled ffmpeg is a separate signed executable, not a loaded
+library, so the hardened runtime does not constrain it.)
 
 ---
 
@@ -144,6 +147,15 @@ your provider's docs. In CI, sign as a step after the PyInstaller build using a
 cloud-signing action for your provider (Azure Trusted Signing, DigiCert
 KeyLocker, etc.). An OV cert clears SmartScreen once reputation accrues; an EV
 cert clears it immediately.
+
+---
+
+## Linux — untested spec
+
+`packaging/vtc-gui-linux.spec` builds a single-folder Linux app (pywebview on the
+GTK/WebKit2 backend) from static binaries at `$FFMPEG_BINARY_PATH` /
+`$FFPROBE_BINARY_PATH`. It is not built by CI and has not been run. The target needs
+`python3-gi`, `gir1.2-webkit2-4.1` (or 4.0) and `libgtk-3`.
 
 ---
 

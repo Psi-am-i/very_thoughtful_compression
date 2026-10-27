@@ -18,11 +18,17 @@ vtc/encode.py       ffmpeg argument construction and execution
 vtc/ffprobe.py      probing; MediaInfo
 vtc/ledger.py       the resume ledger ("processing history")
 vtc/report.py       run report
-vtc/netmove.py      network-safe moves (stalled/vanished volumes)
+vtc/netmove.py      network-safe moves (stalled/vanished volumes), wait-for-space
+vtc/result.py       shared result types and the progress-callback contract
+vtc/utilities.py    File health + Faststart: scans and in-place repairs
+vtc/mp4index.py     MP4 sample-index rebuild (vendored from mp4-repair)
+vtc/bench.py        --benchmark: measured encode rates on this machine
+vtc/winproc.py      Windows-only subprocess hygiene
 vtc/cli.py          the `vtc` command line
 vtc/webapp.py       the GUI's Python side: pywebview shell + the JS bridge
 vtc/vtc_app_v3.html the ENTIRE front end, one self-contained file
-docs/               quality-model.md, copy-deck.md, library-file-fixes.md
+docs/               quality-model.md, copy-deck.md, library-file-fixes.md, TEST-PLAN.md,
+                    FUTURE-VERSIONS.md, encoder-*.md, measuring-quality.md, PAYMENTS-TODO.md
 tests/              pytest; tests/ui/ is a jsdom harness driving the real HTML
 packaging/          PyInstaller specs + build_gui_app.sh
 ```
@@ -38,12 +44,14 @@ packaging/          PyInstaller specs + build_gui_app.sh
 ## The rules that matter
 
 **Never make a file worse, and never lose an original.** A source is replaced only
-after the new file exists, probes valid, matches the play length and is meaningfully
-smaller. Targets are *absolute* (a function of the tier and the file's pixels/fps),
+after the new file exists, probes valid, plays for at least 95% of the source's
+duration and is smaller by the saving bar less the re-encode tolerance. The one
+exception is Utilities: a fix replaces the file in place with no archive copy
+(`utilities.py`), so a fix must never be applied without the user asking. Targets are *absolute* (a function of the tier and the file's pixels/fps),
 never a fraction of the current bitrate — that is what makes re-runs converge instead
 of shaving a file smaller every pass.
 
-**⛔ `vtc/vtc_app_v3.html` is a ~7,000-line bespoke artifact. NEVER use Write on it.**
+**⛔ `vtc/vtc_app_v3.html` is a ~9,400-line bespoke artifact. NEVER use Write on it.**
 Only surgical, verified single-match replacements (Edit, or a helper that asserts
 exactly one match). An agent once used Write on it and then `git checkout`, destroying
 ~6,600 lines of uncommitted work; it was recovered only from a stale browser tab.
