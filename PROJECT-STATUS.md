@@ -16,6 +16,10 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 3. **Confirm screen: show destination free space** against the largest output, so a full disk is visible before Start (the run-time banner is the fallback).
 4. **Hardware preview warm-up: your call again.** You said yes on the 13 Oct finding (5 s hardware preview VMAF 64 vs 89 for the same cut from a 30 s encode). Re-measured 2026-10-25 with the shipping arguments, the lead-in made no difference: cut at 6 s, 63.2 alone vs 63.2 with 6 s of lead-in; cut at 18 s, 89.9 vs 90.3; cut at 20 s, 90.4 vs 90.8. A full 30 s encode also scores about 60 over its first 12 s. The 13 Oct files reproduce their own numbers, but their "long" clip does not match a long encode made today (VMAF 65 between them). One test separates warm-up from hard content: encode the clip twice back to back as one file and score the second pass's first 12 s. About 2 min, VideoToolbox, run when the app is idle. Not built until that answers.
 
+6. **Look at the 27 Oct UI round in the real app** (built from the commits below): previews follow the run's codec and encoder, start on the largest file, mark "above source / left alone" tiers; side panel Sample / Encode groups; all-tiers view with the side-by-side wipe inside it; bright labels (Settings → Appearance → Labels to compare); Utilities Start scan. Mock-checked in headless Chromium only; real preview videos not yet seen.
+7. **Grain (x264/x265 `tune grain`): not built.** Gated on TEST-PLAN C6: it changes psy-rd, SAO, AQ and cu-tree and needs a re-fitted CRF band before the tiers mean the same thing. Software only; VideoToolbox has no equivalent. Per-file selection idea (toggle while flicking through previews) recorded here until C6 answers.
+8. **Preview sample = largest file.** Largest in a TV library can be a 4K HEVC file the run never transcodes; if that happens often, pick the largest file `decide()` would re-encode instead.
+
 5. **Check the 14 previously wasted encodes on the next Beast run.** Under the 10% result margin (`2d3be21`) their 23.8–24.8% savings are kept, and `Ledger.trial_would_keep` reopens them although the ledger says done. Expect 13 Superstore + Fantasmas S01E05 to be re-encoded and kept. `HW_LANDING` stays 0.97; its `model.py` comment still cites the 5-clip 11 Oct basis, while 146 real encodes landed 0.924–1.002 (median 1.000).
 
 ## Test plan (`docs/TEST-PLAN.md`)
@@ -38,6 +42,7 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 
 | Date | What | Commit |
 |---|---|---|
+| 2026-10-27 | UI round: step bar not clipped (`a4dd10b`); previews follow run + largest sample + left-alone badges + panel regrouped + wipe inside all-tiers (`9871a13`); bright labels (`a9b991b`); Utilities start/lock (`afcf070`); in-app text matches engine (`841fe5c`); docs audit fixes | several |
 | 2026-10-27 | Finished shrink kept within the 10% margin of the saving bar (25% keeps 22.5%); files discarded under the old rule reopen; Custom saving bar 1–90%; non-default bar in the ledger signature | `2d3be21` |
 | 2026-10-25 | Copy onto the destination shows on the file's row ("copying to Beast 8TB · 40%") | `1ee5c69` |
 | 2026-10-25 | Progress window: remuxes counted as work (a remux-only folder showed "0 / … files"); a finished uncounted file leaves the strip (two workers looked like four); a stats-only frame no longer resets a row to 0% | `94b201b` |
