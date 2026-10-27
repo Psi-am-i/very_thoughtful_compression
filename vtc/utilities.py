@@ -42,6 +42,13 @@ MP4_INCOMPATIBLE_VIDEO = {
     "wmv1", "wmv2", "wmv3", "vc1", "msmpeg4v1", "msmpeg4v2", "msmpeg4v3", "msmpeg4",
 }
 
+# Subtitle codecs that survive conversion to MP4's mov_text with nothing lost.
+# Narrower than the encoder's embeddable set on purpose: ASS/SSA convert too, but
+# lose their styling and positioning, and a Utilities fix replaces the file in
+# place with no archive copy — so those files stay MKV rather than get worse.
+# Image subtitles (PGS, VobSub) cannot go into MP4 at all.
+_MP4_LOSSLESS_SUBS = {"subrip", "srt", "mov_text", "webvtt", "vtt", "text"}
+
 # Decode-error signatures that mean the bitstream itself is damaged, from
 # fix_stash_video_errors.sh. Matched against ffmpeg's stderr.
 _NAL_PATTERNS = re.compile(
@@ -406,15 +413,44 @@ def drm_protected(config: RunConfig, path: Path) -> Fault | None:
 
 
 def mp4_incompatible_codec(config: RunConfig, path: Path) -> Fault | None:
-    """A video codec that cannot be copied into MP4 — only relevant when the user
-    has asked to change container, which is why it is reported and not fixed."""
+    """A video codec that cannot be copied into MP4, or subtitles that would be lost
+    on the way — only relevant when the user has asked to change container, which
+    is why it is reported and not fixed."""
     info = probe(path, config.ffprobe)
     if info.ok and (info.vcodec or "").lower() in MP4_INCOMPATIBLE_VIDEO:
         return Fault(kind="codec",
                      detail=f"{info.vcodec} cannot be copied into MP4 · "
                             f"changing container would mean re-encoding",
                      fix="none")
+    # Only a container CHANGE can lose subtitles; an MP4 already holds what it holds.
+    lost = [] if path.suffix.lower() in _MP4_EXTS else sorted(
+        {(s.codec or "?").lower() for s in info.subtitles
+         if (s.codec or "").lower() not in _MP4_LOSSLESS_SUBS})
+    if info.ok and lost:
+        what = "picture subtitles" if any(not s.is_text for s in info.subtitles
+                                          if (s.codec or "").lower() in lost) \
+            else "styled subtitles"
+        return Fault(kind="codec",
+                     detail=f"{what} ({', '.join(lost)}) cannot go into MP4 without "
+                            f"being lost · keep this one as {path.suffix.lstrip('.').upper() or 'it is'}",
+                     fix="none")
     return None
+
+
+def _ffmpeg_reason(stderr: str) -> str:
+    """The line of ffmpeg's stderr that says what went wrong, tidied for a person.
+
+    ffmpeg's last line is usually a generic consequence ("Could not write header
+    (incorrect codec parameters ?)"); the cause is the line before it ("Could not
+    find tag for codec subrip … not currently supported in container").
+    """
+    lines = [ln for ln in (stderr or "").splitlines() if ln.strip()]
+    generic = re.compile(r"Could not write header|Error opening output|"
+                         r"Conversion failed|Invalid argument$", re.I)
+    for ln in lines:
+        if not generic.search(ln):
+            return _tidy(ln)
+    return _tidy(lines[-1]) if lines else "the remux failed"
 
 
 def _tidy(line: str) -> str:
@@ -658,11 +694,17 @@ def remux_faststart(config: RunConfig, path: Path, container: str = "keep",
         # Every map is optional so an audio-only or subtitle-less file doesn't fail.
         args = ["-i", str(path), "-map", "0:v?", "-map", "0:a?", "-map", "0:s?",
                 "-c", "copy", "-movflags", "+faststart", "-f", "mp4"]
+        # MP4 holds text subtitles only as mov_text; SRT and WebVTT cannot be
+        # stream-copied in (ffmpeg: "Could not find tag for codec subrip").
+        # mp4_incompatible_codec above has refused anything that would lose content.
+        subs = probe(path, config.ffprobe).subtitles if src_ext not in _MP4_EXTS else []
+        if any((t.codec or "").lower() != "mov_text" for t in subs):
+            args[-4:-4] = ["-c:s", "mov_text"]
     tmp = _temp_beside(path, "faststart", want)
     r = _run(config, [*args, str(tmp)])
     try:
         if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
-            res.error = (getattr(r, "stderr", "") or "remux failed").strip().splitlines()[-1][:160]
+            res.error = _ffmpeg_reason(getattr(r, "stderr", "") or "")
             return res
         # Did it actually work? A remux that "succeeded" without moving the index
         # would otherwise be repeated on every future run.

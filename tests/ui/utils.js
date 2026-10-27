@@ -158,6 +158,41 @@ setTimeout(async ()=>{
   ck('a file that merely needs a remux is not offered to the trash either',
      R.filter(r=>r.d==='needs a look').every(r=>r.noTrash===true), true);
 
+  // ── a flagged file with no fix result says WHY (28 Oct: 755 such rows read
+  //    "failed" with only "needs the pass", in a report headed with compression
+  //    settings). Four outcomes: fixed, not selected, selected but not reached,
+  //    and the scan report itself (nothing selected).
+  w.eval(`(()=>{
+    const mk=(f,needs)=>({f, path:'/M/'+f, size:1000, needs, kind:needs?'faststart':'',
+      fix:needs?'remux':'none', detail: needs?'index sits after the media · needs the pass':'already faststart'});
+    U.tool='faststart'; U.container='mp4';
+    U.rows=[mk('a.mp4',true), mk('b.mp4',true), mk('c.mp4',true), mk('d.mp4',false)];
+    U.fixed={'/M/a.mp4':{path:'/M/a.mp4', ok:true, action:'remux', before:1e9, after:1e9}};
+    window.__T_STOP = uModelReport([U.rows[0], U.rows[1]], true);
+    window.__T_DONE = uModelReport([U.rows[0], U.rows[1]], false);
+    U.fixed={};
+    window.__T_SCAN = uModelReport([], false);
+  })()`);
+  const by=(rep,f)=>rep.rows.find(r=>r.f===f);
+  const S=w.__T_STOP, D=w.__T_DONE, N=w.__T_SCAN;
+  ck('a fixed file is done', by(S,'a.mp4').t, 'ok');
+  ck('a selected file the stop never reached says so', [by(S,'b.mp4').t, by(S,'b.mp4').d], ['fail','not reached']);
+  ck('...and names the stop in its detail', /run was stopped before this file/.test(by(S,'b.mp4').detail), true);
+  ck('a selected file with no result is not called "not reached"', by(D,'b.mp4').d, 'no result');
+  ck('an unselected Faststart file is left alone, not failed', [by(S,'c.mp4').t, by(S,'c.mp4').d], ['skip','not selected']);
+  ck('the counts follow: 1 fixed · 2 left alone · 1 needs a look', [S.done, S.skip, S.fail], [1,2,1]);
+  ck('with nothing selected the scan report keeps "needs a look"', [by(N,'c.mp4').t, by(N,'c.mp4').d], ['fail','needs a look']);
+
+  // ...and the saved report names the tool, not the compression settings
+  w.eval('RUN=__T_STOP; drawReport()');
+  let saved=''; w.__vtcSaveLog = fn => { saved = fn(); };
+  $('#r-log').click();
+  ck('the saved utilities report names the tool and container',
+     saved.split('\n')[2], 'Tool: Faststart · container mp4 · stopped early');
+  ck('...counts what a fix does, not "re-encoded"', saved.split('\n')[3], 'Fixed 1 · left alone 2 · needs a look 1');
+  ck('...and carries no compression settings', /Settings:|Re-encoded/.test(saved), false);
+  delete w.__vtcSaveLog;
+
   // ── stopping a scan keeps what it found
   w.eval('shutSheet("#report-sheet")');
   w.eval('uBack()');

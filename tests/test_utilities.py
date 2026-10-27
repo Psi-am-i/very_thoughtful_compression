@@ -340,6 +340,52 @@ def test_a_codec_that_cannot_go_into_mp4_is_refused_up_front():
         assert ok.ok, ok.error
 
 
+def test_mkv_with_srt_subtitles_converts_to_mp4_and_styled_ones_are_refused():
+    """Splash (1984), 28 Oct: MKV → MP4 failed with ffmpeg's generic "Could not
+    write header" because SRT cannot be stream-copied into MP4. SRT becomes
+    mov_text with nothing lost; ASS would lose its styling and a Utilities fix
+    keeps no archive copy, so that file is refused up front instead."""
+    if not _HAVE_FF:
+        print("  skip (no ffmpeg)"); return
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        (d / "s.srt").write_text("1\n00:00:00,500 --> 00:00:01,500\nHello\n", encoding="utf-8")
+        def mkv(name, sub_codec):
+            r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+                                "-i", "testsrc2=size=320x240:rate=25", "-i", str(d / "s.srt"),
+                                "-t", "2", "-map", "0", "-map", "1", "-c:v", "libx264",
+                                "-c:s", sub_codec, str(d / name)],
+                               capture_output=True, stdin=subprocess.DEVNULL)
+            return r.returncode == 0
+        if not (mkv("srt.mkv", "srt") and mkv("ass.mkv", "ass")):
+            print("  skip (could not build the MKVs)"); return
+
+        assert U.mp4_incompatible_codec(_cfg(d), d / "srt.mkv") is None
+        res = U.remux_faststart(_cfg(d), d / "srt.mkv", container="mp4")
+        assert res.ok, res.error
+        assert not (d / "srt.mkv").exists() and (d / "srt.mp4").exists()
+        subs = probe(d / "srt.mp4", "ffprobe").subtitles
+        assert [s.codec for s in subs] == ["mov_text"], subs
+
+        fault = U.mp4_incompatible_codec(_cfg(d), d / "ass.mkv")
+        assert fault and "ass" in fault.detail, fault
+        res = U.remux_faststart(_cfg(d), d / "ass.mkv", container="mp4")
+        assert not res.ok and "styled subtitles" in res.error, res.error
+        assert (d / "ass.mkv").exists(), "the source must be untouched after a refusal"
+        assert U.scan_faststart(_cfg(d), d / "ass.mkv").blocks_mp4
+
+
+def test_a_failed_remux_reports_ffmpegs_cause_not_its_last_line():
+    stderr = ("[mp4 @ 0x7b92c18f00] Could not find tag for codec subrip in stream #2, "
+              "codec not currently supported in container\n"
+              "[out#0/mp4 @ 0x7b93048600] Could not write header (incorrect codec "
+              "parameters ?): Invalid argument\n")
+    why = U._ffmpeg_reason(stderr)
+    assert why.startswith("Could not find tag for codec subrip"), why
+    assert "0x" not in why
+    assert U._ffmpeg_reason("") == "the remux failed"
+
+
 # ── DRM: cheap, and it ends an argument the other checks would lose ─────────
 def test_an_encrypted_file_is_named_as_encrypted_not_broken():
     """DRM presents exactly like corruption — ffmpeg cannot decode it and reports

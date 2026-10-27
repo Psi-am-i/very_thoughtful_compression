@@ -1966,9 +1966,12 @@ class Api:
 
     def _utility_fix_worker(self, tool: str, paths: list, container: str, reencode: bool):
         cfg = RunConfig(src=(self._src or paths[0].parent), ffmpeg=FFMPEG, ffprobe=FFPROBE)
+        log.info("utility fix: %s on %d selected file(s), container=%s, reencode=%s",
+                 tool, len(paths), container, reencode)
         done = []
         for n, p in enumerate(paths):
             if self._util_stop:
+                log.info("utility fix: stopped after %d of %d", n, len(paths))
                 break
             try:
                 if tool == "faststart":
@@ -1982,8 +1985,13 @@ class Api:
                    "error": res.error, "note": res.note,
                    "before": res.before, "after": res.after,
                    "newPath": str(res.path), "newName": Path(res.path).name}
+            if not res.ok:
+                log.warning("utility fix: %s not changed: %s", p.name, res.error)
             done.append(row)
             self._emit("__vtcUtilFixed", {"done": n + 1, "total": len(paths), "row": row})
+        log.info("utility fix: done — %d fixed, %d not changed%s",
+                 sum(1 for r in done if r["ok"]), sum(1 for r in done if not r["ok"]),
+                 " (stopped)" if self._util_stop else "")
         self._emit("__vtcUtilFixDone", {"rows": done, "stopped": self._util_stop})
 
     def log_ui(self, level: str, message: str, detail: str = ""):

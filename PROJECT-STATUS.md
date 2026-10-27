@@ -1,6 +1,6 @@
 # Very Thoughtful Compression — status
 
-**Last updated:** 2026-10-27 (Scout)
+**Last updated:** 2026-10-28 (Scout)
 **Branch:** `ui-refinements`. Not pushed to GitHub; synced with `hub`.
 **Installed app:** `/Applications/Very Thoughtful Compression.app`, v1.5.0, built 2026-10-27 from `2d3be21`. **Not yet built:** everything from `a4dd10b` to `29a9287` (27 Oct UI round + docs). Build when the app is idle.
 
@@ -10,6 +10,7 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 
 ## Next tasks
 
+0. **Utilities report fix (28 Oct): check in the real app after the next build.** Re-run Faststart on Beast Movies, tick a few, Fix selected: unticked flagged files should read "left alone · not selected", the saved report should start "Tool: Faststart · container …" and count "Fixed / left alone / needs a look". The 755 not-selected files are still there to fix. Splash MKV → MP4 now converts (SRT becomes mov_text; checked on a 30 s cut). **Your call:** MKVs with ASS/SSA or picture subtitles are refused for To MP4 (styling or tracks would be lost and Utilities keeps no archive copy); say if ASS should convert anyway.
 1. **Real-app check of the progress window** on a folder with remuxes and jobs = 2: counter counts remuxes, finished rows turn to done, percentages climb instead of sitting at 0%.
 2. **Progress window, still open:**
    - ETA prices a remux at a flat 10 s (`REMUX_S` in `webapp.py`); over the network one takes about 7 min. Price it by bytes from a measured rate.
@@ -44,6 +45,7 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 
 | Date | What | Commit |
 |---|---|---|
+| 2026-10-28 | Utilities report says why a flagged file was not fixed (not selected / not reached); saved report names the tool; MKV → MP4 converts SRT to mov_text, refuses ASS/picture subs up front; ffmpeg's cause shown, not its last line; fix pass logged | see git log |
 | 2026-10-27 | UI round: step bar not clipped (`a4dd10b`); previews follow run + largest sample + left-alone badges + panel regrouped + wipe inside all-tiers (`9871a13`); bright labels (`a9b991b`); Utilities start/lock (`afcf070`); in-app text matches engine (`841fe5c`); docs audit fixes | several |
 | 2026-10-27 | Finished shrink kept within the 10% margin of the saving bar (25% keeps 22.5%); files discarded under the old rule reopen; Custom saving bar 1–90%; non-default bar in the ledger signature | `2d3be21` |
 | 2026-10-25 | Copy onto the destination shows on the file's row ("copying to Beast 8TB · 40%") | `1ee5c69` |

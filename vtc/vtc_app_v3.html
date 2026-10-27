@@ -7342,9 +7342,20 @@ $('#r-log').onclick=()=>{
   // native Save dialog FIRST and only assemble the text (thousands of rows on a
   // big library) once a path is chosen — clicking used to spin before the dialog.
   const buildLog = ()=>{
-  const R=RUN, lines=[`Very Thoughtful Compression — run report`,`Source: ${SRC.k}`,
-    `Settings: ${M.map(q=>q.short+'='+q.opts[answers[q.id]].k).join(', ')}`,
-    `Re-encoded ${R.done} · left alone ${R.skip} · failed ${R.fail} · recovered ${tbStr(R.tb)}`,'',
+  const R=RUN;
+  // A Utilities run has none of the compression settings, and "re-encoded" would
+  // name the wrong action — so its header says which tool ran and on what.
+  const head = R.utility
+    ? [`Tool: ${U.tool==='faststart' ? 'Faststart' : 'File health'}`
+         + (U.tool==='faststart' ? ` · container ${U.container||'keep'}` : '')
+         + (R.stopped ? ' · stopped early' : ''),
+       `Fixed ${R.done} · left alone ${R.skip} · needs a look ${R.fail}`]
+    : [`Settings: ${M.map(q=>q.short+'='+q.opts[answers[q.id]].k).join(', ')}`,
+       `Re-encoded ${R.done} · left alone ${R.skip} · failed ${R.fail} · recovered ${tbStr(R.tb)}`
+         + (R.stopped ? ' · stopped early' : '')];
+  const R_SRC = R.utility ? uFolder() : SRC.k;
+  const lines=[`Very Thoughtful Compression — ${R.utility?'utilities':'run'} report`,`Source: ${R_SRC}`,
+    ...head,'',
     ...R.rows.map(r=>{
       const tag = r.t==='ok' ? 'DONE' : r.t==='skip' ? 'SKIP'
                 : r.sev==='err' ? 'ERROR' : r.sev==='warn' ? 'WARN' : 'NOTE';
@@ -8926,6 +8937,7 @@ function uReport(chosen, stopped){
 // which is intact and plays fine in the app it belongs to.
 function uModelReport(chosen, stopped){
   const rows=[]; let saved=0;
+  const picked = new Set((chosen||[]).map(r=>r.path));
   U.rows.forEach(r=>{
     const fx = U.fixed[r.path];
     if(fx && fx.ok){
@@ -8967,9 +8979,34 @@ function uModelReport(chosen, stopped){
         detail:'encrypted (DRM) — intact, and nothing here can read it', d:'left alone' });
       return;
     }
+    if(r.needs && uIsGuard(r)){
+      rows.push({ f:r.f, path:r.path, t:'fail', sev:'note', problem:true, noTrash:true,
+        detail:r.detail, d:'repair before remuxing' });
+      return;
+    }
+    // A flagged file with no fix result was either never selected or never reached.
+    // Neither is a failure, and the scan's own note ("needs the pass") does not say
+    // which — so the row has to. A late index is not a fault, so an unselected
+    // Faststart file is left alone; a File-health fault stays a problem either way.
+    // With nothing selected at all this is the scan's report, and keeps its wording.
+    if(r.needs && picked.size && !picked.has(r.path)){
+      rows.push(U.tool==='faststart'
+        ? { f:r.f, path:r.path, t:'skip', noTrash:true,
+            detail: r.detail + ' — not selected, so not changed', d:'not selected' }
+        : { f:r.f, path:r.path, t:'fail', sev:'note', problem:true, noTrash:true,
+            detail: r.detail + ' — not selected, so not repaired', d:'not selected' });
+      return;
+    }
+    if(r.needs && !picked.size){
+      rows.push({ f:r.f, path:r.path, t:'fail', sev:'note', problem:true, noTrash:true,
+        detail:r.detail, d:'needs a look' });
+      return;
+    }
     if(r.needs){
       rows.push({ f:r.f, path:r.path, t:'fail', sev:'note', problem:true, noTrash:true,
-        detail:r.detail, d: uIsGuard(r) ? 'repair before remuxing' : 'needs a look' });
+        detail: stopped ? r.detail + ' — selected, but the run was stopped before this file'
+                        : r.detail + ' — selected, but no result came back for it',
+        d: stopped ? 'not reached' : 'no result' });
       return;
     }
     rows.push({ f:r.f, path:r.path, t:'skip', noTrash:true,
