@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-10-27 (Scout)
 **Branch:** `ui-refinements`. Not pushed to GitHub; synced with `hub`.
-**Installed app:** `/Applications/Very Thoughtful Compression.app`, v1.5.0, built 2026-10-27 from `2d3be21` (adds the 10% result margin and the custom saving bar).
+**Installed app:** `/Applications/Very Thoughtful Compression.app`, v1.5.0, built 2026-10-27 from `2d3be21`. **Not yet built:** everything from `a4dd10b` to `29a9287` (27 Oct UI round + docs). Build when the app is idle.
 
 This file is the single to-do list. The detailed test steps stay in `docs/TEST-PLAN.md`, accepted-but-unbuilt ideas in `docs/FUTURE-VERSIONS.md`, and the tip-jar plan in `docs/PAYMENTS-TODO.md`. Items here point to those rather than repeat them.
 
@@ -18,7 +18,9 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 
 6. **Look at the 27 Oct UI round in the real app** (built from the commits below): previews follow the run's codec and encoder, start on the largest file, mark "above source / left alone" tiers; side panel Sample / Encode groups; all-tiers view with the side-by-side wipe inside it; bright labels (Settings → Appearance → Labels to compare); Utilities Start scan. Mock-checked in headless Chromium only; real preview videos not yet seen.
 7. **Grain (x264/x265 `tune grain`): not built.** Gated on TEST-PLAN C6: it changes psy-rd, SAO, AQ and cu-tree and needs a re-fitted CRF band before the tiers mean the same thing. Software only; VideoToolbox has no equivalent. Per-file selection idea (toggle while flicking through previews) recorded here until C6 answers.
-8. **Preview sample = largest file.** Largest in a TV library can be a 4K HEVC file the run never transcodes; if that happens often, pick the largest file `decide()` would re-encode instead.
+8. **Preview sample (Simon, 27 Oct): pick from the selected folder, not exhaustively.** An Excellent/Insane-worthy file is usually above 7–14 GB. Plan: during the probe pass, as soon as a file ≥ 7 GB that `decide()` would re-encode (SHRINK/TRANSCODE, not modern) has been measured, move the previews to it once; at the end of the pass, fall back to the largest re-encodable file, then the largest overall. Code: `Api._preview_largest` in `vtc/webapp.py` (currently waits for the full pass and takes the largest file of any codec).
+9. **CLI interactive menus must match the app (Simon, 27 Oct):** codec menu gains AV1; saving menu becomes 15 / 25 / 40 / Custom (1–90%). `vtc/cli.py` ~lines 193 and 227.
+10. **Replace the unbacked "saves 35–50%" (25% saving option text, `vtc_app_v3.html` ~3815, and copy-deck) with a MEASURED software-H.265 saving (Simon, 27 Oct),** plus a note that hardware H.265 is likely similar to H.264's saving unless the quality is reduced. Library scan of VTC_MODE=shrink outputs on Beast + RAID (27 Oct): 147 h264_videotoolbox, 146 hevc_videotoolbox, 6 libx264, 23 with no encoder tag (12 tagged h265 — probably libx265, check), so there is little software-H.265 data in the library: measure on the 8-clip 1080p set (`tools/calibration/`) or the 12 untagged h265 files joined to the ledger for source size. Scan output saved at `.vtc-shrinks-scan-20261027.tsv` (repo root, untracked).
 
 5. **Check the 14 previously wasted encodes on the next Beast run.** Under the 10% result margin (`2d3be21`) their 23.8–24.8% savings are kept, and `Ledger.trial_would_keep` reopens them although the ledger says done. Expect 13 Superstore + Fantasmas S01E05 to be re-encoded and kept. `HW_LANDING` stays 0.97; its `model.py` comment still cites the 5-clip 11 Oct basis, while 146 real encodes landed 0.924–1.002 (median 1.000).
 
