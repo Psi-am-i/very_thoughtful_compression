@@ -178,8 +178,11 @@ the same 5 s encoded alone scored VMAF 64.0 against 89.1 when cut from a 30 s en
 at the same target (per-second VMAF climbs 60 → 81). The 13 Oct reading was
 VideoToolbox rate-control warm-up. Re-measured 25 Oct with the shipping arguments, a
 6 s lead-in made no difference (cut at 6 s: 63.2 alone, 63.2 with lead-in; cut at
-18 s: 89.9 vs 90.3), so the cause is unconfirmed: warm-up and hard content at the clip's
-start both fit, and encoding the clip twice back to back as one file and scoring the
-second pass's first 12 s would separate them (PROJECT-STATUS.md, next task 4). No
-warm-up is built. Since commit `9871a13` the previews follow the run's codec and
+18 s: 89.9 vs 90.3). Separated 28 Oct: the 30 s clip encoded twice back to back as one
+file (shipping arguments, `hevc_videotoolbox -b:v 7134k`, H.265 INSANE) scores VMAF 63.5
+over the second pass's first 12 s, the same as the first pass and as the clip encoded
+alone (63.5), per second within 0.4. Seconds 18–30 of the solo encode score 91.7. The
+low opening is the content at that bitrate, not rate-control warm-up, and no warm-up
+is built. Script and files: scratchpad `warm/warm.py` (not kept); source
+`VTC-compare/hw_vs_sw_20261011/HistViolence.mkv`. Since commit `9871a13` the previews follow the run's codec and
 encoder until the user changes them.
