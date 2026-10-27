@@ -202,6 +202,7 @@ def test_measurements_survive_the_user_touching_a_setting(monkeypatch, tmp_path)
                 webapp._BENCH_KEY: {"hw|h265|j1": 4.2e8},
                 webapp._SAMPLE_RATES_KEY: {"hw|h265|j1": 1.0e8},
                 webapp._BENCH_META: {"at": "2026-09-03"},
+                webapp._REMUX_RATES_KEY: {"local>local|j1": 2.0e8},
                 "jobs": 1}
 
     api.set_adv({"jobs": 2})                       # a UI that knows nothing of them

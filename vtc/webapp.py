@@ -1127,7 +1127,8 @@ _BENCH_META = "benchmark"           # when it ran, on what, and what it found
 # never from the incoming payload — otherwise a UI that simply doesn't know about
 # them (an older build, a partial push) silently deletes an hour of benchmarking
 # the first time someone nudges a checkbox.
-_ENGINE_OWNED = (_RATES_KEY, _BENCH_KEY, _SAMPLE_RATES_KEY, _BENCH_META)
+_REMUX_RATES_KEY = "remuxRates"    # source bytes per second a remux managed, per route
+_ENGINE_OWNED = (_RATES_KEY, _BENCH_KEY, _SAMPLE_RATES_KEY, _BENCH_META, _REMUX_RATES_KEY)
 
 
 def _rate_key(config: RunConfig, hw: bool) -> str:
@@ -1202,6 +1203,38 @@ def _observed_rate(results: list) -> float | None:
             work += w
             elapsed += r.elapsed_s
     return (work / elapsed) if work > 0 and elapsed > 0 else None
+
+
+def _volume_of(path: Path | None) -> str:
+    """The volume a path lives on, as a name: '/Volumes/Beast 8TB', or 'local'."""
+    parts = Path(path).parts if path else ()
+    return "/".join(parts[:3]).replace("//", "/") if len(parts) >= 3 and parts[1] == "Volumes" \
+        else "local"
+
+
+def _remux_key(config: RunConfig) -> str:
+    """A remux is a copy, so its speed is the ROUTE's: read from the source volume,
+    write to local scratch, copy to the destination volume. Over the network that
+    is minutes for a film; on one local disk, seconds. Keyed per route and jobs."""
+    dest = config.output_dir if config.output_mode is OutputMode.SEPARATE else config.src
+    return f"{_volume_of(config.src)}>{_volume_of(dest)}|j{max(1, config.jobs)}"
+
+
+def _observed_remux_rate(results: list) -> float | None:
+    """Source bytes per wall-clock second over this run's remuxes (copy back included)."""
+    size = elapsed = 0.0
+    for r in results:
+        if r.outcome is not Outcome.REMUX or r.elapsed_s <= 0:
+            continue
+        b = r.src_bytes
+        if not b:
+            try:
+                b = r.path.stat().st_size
+            except OSError:
+                continue
+        size += b
+        elapsed += r.elapsed_s
+    return (size / elapsed) if size > 0 and elapsed > 0 else None
 
 
 def _blend_rate(old, new: float) -> float:
@@ -2064,6 +2097,15 @@ class Api:
         again. It runs after a STOPPED run too — a run cut short still encoded
         real files, and that measurement is just as good.
         """
+        remux = _observed_remux_rate(results)
+        if remux:
+            rkey = _remux_key(config)
+            rates = dict(self._adv.get(_REMUX_RATES_KEY) or {})
+            rates[rkey] = _blend_rate(rates.get(rkey), remux)
+            self._adv[_REMUX_RATES_KEY] = rates
+            _save_settings(self._adv)
+            log.info("remux rate for %s: %.3g MB/s (this run %.3g)", rkey,
+                     rates[rkey] / 1e6, remux / 1e6)
         rate = _observed_rate(results)
         if not rate:
             return                       # nothing encoded (an all-skip run measures nothing)
@@ -2590,6 +2632,11 @@ class Api:
         else:
             log.info("run estimate calibrated from %s (%.3g pixel-frames/s)", rate_from, rate)
         probe_by_path = {info.path: info for info, _ in self._probes}
+        size_by_path = {info.path: size for info, size in self._probes}
+        # A remux is priced by its size at the rate this route has managed before
+        # (25 Oct: ~7 min a film over the network against a flat 10 s). Unmeasured
+        # routes keep the flat figure until their first remux is timed.
+        remux_bps = float((self._adv.get(_REMUX_RATES_KEY) or {}).get(_remux_key(config)) or 0)
 
         # A RESUMED file costs nothing — the pipeline sees it in the ledger and
         # returns immediately (measured: 0.02s). decide() knows nothing about the
@@ -2639,7 +2686,10 @@ class Api:
                 # typical episode at the reference frame, which is what the older
                 # model did for a length-less file anyway.
                 return (info.duration or 30 * 60) / enc_speed
-            return REMUX_S if mode is Mode.REMUX else SKIP_S
+            if mode is Mode.REMUX:
+                size = size_by_path.get(info.path, 0)
+                return size / remux_bps if remux_bps > 0 and size > 0 else REMUX_S
+            return SKIP_S
 
         # Average over the PROBED MIX — skips included. An un-probed file is assumed
         # to be a TYPICAL file for this library, NOT automatically a full encode:
