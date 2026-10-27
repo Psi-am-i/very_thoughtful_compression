@@ -870,6 +870,8 @@ body{
 .c-work > b{display:block;font-size:14.5px;margin-bottom:3px}
 .c-work span{display:block;color:var(--ink-2);font-size:12.5px}
 .c-work.evaluating{border-style:dashed;color:var(--ink-3)}
+.c-work span.c-space{margin-top:6px}
+.c-work span.c-space.short{padding-left:10px;border-left:2px solid var(--warn-line)}
 /* the evaluating heading compresses like the wordmark — live "still working" feedback */
 .c-work.evaluating > b{display:inline-block;transform-origin:left center;
   animation:pgsqueeze 2.4s cubic-bezier(.4,0,.3,1) infinite}
@@ -6959,11 +6961,34 @@ function confirmWork(){
           + `<span>Those ${e.work_files.toLocaleString()} are <b>${bytesStr(e.work_bytes)}</b> today and should come back about `
           + `<b>${bytesStr(e.work_out_bytes)}</b> — recovering roughly <b>${bytesStr(e.work_saved_bytes)}</b> `
           + `(−${e.work_saved_pct}% of what is touched).<br>`
-          + `The other ${left.toLocaleString()} are left exactly as they are; the run log says why for each one.</span>`;
+          + `The other ${left.toLocaleString()} are left exactly as they are; the run log says why for each one.</span>`
+          + confirmSpaceLine(e.space);
         if(autoStart){ $('#c-go').textContent='Starting…'; $('#c-go').disabled=true; setTimeout(()=>window.runNow(), 600); }
       }).catch(()=>{ el.hidden = true; CONFIRM_AUTO = false; confirmGoReady(); $('#c-go').disabled = false; });
   };
   poll();
+}
+
+// Free space against the largest single output, so a full disk shows before Start.
+// Each file is written to scratch on this Mac, then copied in beside its original,
+// so both need room for the biggest one. Short → the run pauses there with a
+// banner until space is freed (the run-time fallback); say that, not "error".
+function confirmSpaceLine(sp){
+  if(!sp || !sp.need_max) return '';
+  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const vol = sp.dest_volume==='local' ? 'This Mac' : sp.dest_volume.split('/').pop();
+  const destShort = sp.dest_free!=null && sp.dest_free < sp.need_max;
+  const tmpShort  = sp.scratch_free!=null && sp.scratch_free < sp.need_max;
+  const free = sp.dest_free==null ? `<b>${esc(vol)}</b> did not report its free space`
+                                  : `<b>${esc(vol)}</b> has <b>${bytesStr(sp.dest_free)}</b> free`;
+  const line = `${free}; the largest file needs about <b>${bytesStr(sp.need_max)}</b>`
+    + (sp.dest_volume!=='local' && sp.scratch_free!=null ? ` (scratch on this Mac: ${bytesStr(sp.scratch_free)} free)` : '')
+    + '.';
+  if(!destShort && !tmpShort) return `<span class="c-space">${line}</span>`;
+  const where = sp.dest_volume==='local' || !destShort ? 'this Mac'
+              : tmpShort ? `${esc(vol)} and this Mac` : esc(vol);
+  return `<span class="c-space short">${line} <b>Not enough room on ${where}</b> for ${esc(sp.need_name)}: `
+       + 'the run will pause at that file with a banner until space is freed.</span>';
 }
 
 function openConfirm(){

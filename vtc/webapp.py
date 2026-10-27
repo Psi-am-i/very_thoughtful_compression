@@ -2205,12 +2205,17 @@ class Api:
         # "26 files, 90 GB, saves 3 GB" when the truth was "6 files, 12.6 GB ->
         # 6.4 GB". So these are totalled separately and it is these the UI leads on.
         work_src = work_out = 0
+        need_max, need_name = 0, ""          # the one output that needs the most room
         trials = pipeline.Ledger(config)     # an encode already tried and thrown away is a skip
         for info, size in self._probes:
             mode, _outcome, target = pipeline.decide(config, info)
             if mode is Mode.SHRINK and trials.trial_says_skip(info.path, target):
                 mode = None
             predicted = pipeline.predict_output_bytes(config, info, size, mode, target)
+            if mode is not None:
+                need = pipeline.space_needed(config, info, size, mode, target)
+                if need > need_max:
+                    need_max, need_name = need, info.path.name
             if mode in (Mode.SHRINK, Mode.TRANSCODE):
                 reencoded += 1
                 work_src += size
@@ -2242,7 +2247,25 @@ class Api:
             "work_saved_bytes": max(0, work_src - work_out) * scale,
             "work_saved_pct": round((1 - work_out / work_src) * 100) if work_src else 0,
             "measured": self._probed_for == self._src,          # True once the full scan finishes
+            "space": self._space_check(config, need_max, need_name) if measured else None,
         }
+
+    @staticmethod
+    def _space_check(config: RunConfig, need_max: int, need_name: str) -> dict | None:
+        """Free space where outputs land, against the largest single output.
+
+        Each file is written to local scratch, then copied in beside its original on
+        the destination, so both volumes need room for the biggest one. The run
+        pauses with a banner if either is short; this shows it before Start.
+        """
+        if not need_max:
+            return None
+        dest = config.output_dir if config.output_mode is OutputMode.SEPARATE else config.src
+        scratch = pipeline.TMPROOT.parent
+        return {"dest": str(dest), "dest_volume": _volume_of(dest),
+                "dest_free": netmove.free_bytes(Path(dest)),
+                "scratch_free": netmove.free_bytes(scratch),
+                "need_max": need_max, "need_name": need_name}
 
     # -- the software picker: which files are even worth choosing ---------------
     def reencode_candidates(self, answers: dict):

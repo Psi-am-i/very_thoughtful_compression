@@ -47,5 +47,23 @@ setTimeout(async ()=>{
      /can't put a number on it yet/.test(t), true);
   ck('...and still says the shape of the job', /hours per file, not minutes/.test(t), true);
 
+  // ── Confirm: free space against the largest output (status item 3)
+  const sp = o => w.eval(`confirmSpaceLine(${JSON.stringify(o)})`);
+  const GB = 1e9;
+  const roomy = sp({dest_volume:'/Volumes/Beast 8TB', dest_free:400*GB, scratch_free:200*GB,
+                    need_max:12*GB, need_name:'Big.mkv'});
+  ck('a destination with room names its free space and the largest need',
+     /Beast 8TB<\/b> has <b>[^<]+<\/b> free; the largest file needs about/.test(roomy), true);
+  ck('...and is not flagged', /short|Not enough room/.test(roomy), false);
+  const full = sp({dest_volume:'/Volumes/Beast 8TB', dest_free:0.16*GB, scratch_free:200*GB,
+                   need_max:3.3*GB, need_name:'Splash <1984>.mkv'});
+  ck('a full destination says so before Start, naming the file',
+     /Not enough room on Beast 8TB<\/b> for Splash &lt;1984>.mkv/.test(full), true);
+  ck('...and says the run pauses rather than fails', /will pause at that file/.test(full), true);
+  ck('a local run with a full Mac names this Mac',
+     /Not enough room on this Mac<\/b>/.test(sp({dest_volume:'local', dest_free:1*GB, scratch_free:1*GB,
+                                             need_max:5*GB, need_name:'x.mp4'})), true);
+  ck('no measurement, no line', sp(null), '');
+
   process.stdout.write(JSON.stringify(out)); process.exit(0);
 }, 1200);
