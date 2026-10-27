@@ -316,7 +316,7 @@ body{
    the two could also be the progress indicator.
    Fixed height, not padding-derived: the canvas underneath is a 16px tiling and
    wants a whole number of rows (64 = 4 rows exactly). */
-.comb{position:relative;display:flex;background:var(--plate);flex:0 0 auto;height:64px;
+.comb{position:relative;display:flex;background:var(--plate);flex:0 0 auto;height:70px;
   border-bottom:1px solid var(--rule);overflow:hidden}
 #corpse{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:0}
 .comb-steps{position:absolute;inset:0;display:flex;z-index:1}
@@ -336,6 +336,9 @@ body{
 .tooth::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:100%;background:transparent;transition:background .3s}
 .tooth:disabled{cursor:default;opacity:.5}
 .tooth.now::after{background:var(--accent)}
+/* Fixed-size lines: in a column flexbox of fixed height the answer line was the one
+   that shrank, and its glyphs were cut off at the bottom (27 Oct, every width). */
+.tooth .n,.tooth .k,.tooth .v{flex:0 0 auto}
 .tooth .n{font-size:10.5px;opacity:.55;letter-spacing:.2em}
 .tooth .k{font-size:12.5px}
 /* the answer, engraved into the tiling the same way the rail's labels were: a
