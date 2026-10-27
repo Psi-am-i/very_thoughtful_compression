@@ -242,11 +242,14 @@ def interactive_config(src: Path | None) -> RunConfig:
     if src is None:
         src = Path(_ask("\nDirectory to scan (recursively)", str(Path.cwd()))).expanduser()
 
-    codec = [OutCodec.H265, OutCodec.H264][_menu(
+    # Same choices, same order as the app's codec step.
+    codec = [OutCodec.H264, OutCodec.H265, OutCodec.AV1][_menu(
         "Output codec?",
-        ["H.265 / HEVC — smaller than H.264 at the same tier (1080p: 20% in hardware, "
+        ["H.264 / AVC  — universal playback, larger",
+         "H.265 / HEVC — smaller than H.264 at the same tier (1080p: 20% in hardware, "
          "40% in software), modern players",
-         "H.264 / AVC  — universal playback, larger"], default=1) - 1]
+         "AV1          — most efficient, least compatible; software only, slowest"],
+        default=2) - 1]
 
     # The Mbps in each label is DERIVED from the tier, never typed in. Hand-written
     # figures here drifted from Tier for long enough that the menu offered
@@ -266,9 +269,18 @@ def interactive_config(src: Path | None) -> RunConfig:
         [f"{t.label:<9s} — ~{t.ref_mbps:.1f} Mbps ({_TIER_BLURB[t]})" for t in _tiers],
         default=3) - 1]
 
-    min_saving = {1: 0.25, 2: 0.15, 3: 0.35, 4: 0.0}[_menu(
-        "Minimum size saving to keep a re-encode?",
-        ["25%", "15%", "35%", "none — keep any successful encode"], default=1)]
+    # Same choices as the app: 15 / 25 / 40 / Custom (1–90%).
+    pick = _menu("Minimum size saving to keep a re-encode?",
+                 ["15%", "25%", "40%", "Custom (1–90%)"], default=2)
+    min_saving = {1: 0.15, 2: 0.25, 3: 0.40}.get(pick)
+    while min_saving is None:
+        raw = _ask("  Minimum saving, percent (1–90)", "25").rstrip("%").strip()
+        try:
+            pct = float(raw)
+        except ValueError:
+            continue
+        if 1 <= pct <= 90:
+            min_saving = pct / 100
 
     remux = _yesno("\nRemux MP4-friendly codecs (in MKV/WebM) into MP4 losslessly?", True)
     transcode = _yesno("Transcode MP4-incompatible legacy codecs (MPEG-2/VC-1/WMV)?", True)
