@@ -1,0 +1,10 @@
+Beast Movies: 1186 files, 5.50 TB, audio 0.65 TB (11.8%)
+main audio codec | files | library TB | audio TB | audio share of those files
+eac3       |  264 |  1.69 | 0.199 | 11.8%
+dts        |  153 |  1.22 | 0.193 | 15.8%
+ac3        |  235 |  1.21 | 0.139 | 11.5%
+aac        |  525 |  1.32 | 0.109 |  8.3%
+truehd     |    1 |  0.01 | 0.004 | 51.3%
+flac       |    6 |  0.04 | 0.003 |  6.2%
+opus       |    2 |  0.01 | 0.002 | 17.4%
+Files with audio over 640 kbps: 326; converting those to AAC (448k multichannel / 256k stereo per track) saves 0.20 TB = 3.6% of the library
