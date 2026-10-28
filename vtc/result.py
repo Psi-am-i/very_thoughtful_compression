@@ -162,6 +162,8 @@ class EncodeResult:
     sidecars_made: int = 0
     dropped_subs_reason: str = ""   # non-empty if some subs cannot survive (image subs, etc.)
     audio_action: str = ""          # what actually happened to audio: "copied"/"AAC 256k"/…
+    archive_reason: str = ""        # non-empty: keep the original even under delete (e.g. a
+                                    #   lossless soundtrack was converted)
     error: str = ""
 
 

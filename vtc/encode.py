@@ -23,6 +23,7 @@ import threading
 from pathlib import Path
 
 from .config import MP4_AUDIO_CODECS, AudioPolicy, Container, Encoder, RunConfig
+from .audioplan import audio_plan, describe, ffmpeg_audio_args
 from .ffprobe import VTC_SIGNATURE, MediaInfo, SubtitleTrack
 from . import __version__
 from .model import OutCodec, Tier, capped_dims
@@ -623,9 +624,13 @@ def _container_decision(config: RunConfig, info: MediaInfo) -> tuple[Container, 
     if (auto or config.keep_image_subs) and info.image_subs:
         codecs = ", ".join(sorted({s.codec or "unknown" for s in info.image_subs}))
         return Container.MKV, f"image subtitles ({codecs}) MP4 can't hold"
-    if (auto or config.keep_mkv_for_audio) and _mp4_incompatible_audio(info):
-        bad = ", ".join(sorted({(a.codec or "?").upper() for a in info.audio
-                                if (a.codec or "").lower() not in MP4_AUDIO_CODECS}))
+    # Judged on the audio AFTER the AUDIO step's conversions (audioplan): a DTS track
+    # that becomes AC-3 no longer needs Matroska. Passthrough keeps every track, so
+    # there this is the source's audio, as before.
+    kept_bad = {(t.codec or "?").upper() for t in audio_plan(config, info).tracks
+                if t.action == "keep" and t.codec not in MP4_AUDIO_CODECS}
+    if (auto or config.keep_mkv_for_audio) and kept_bad:
+        bad = ", ".join(sorted(kept_bad))
         return Container.MKV, f"audio ({bad}) can't go into MP4 without a lossy conversion"
     # Text subs are the exception to "AUTO keeps everything as MKV": a sidecar .srt is
     # BOTH lossless AND more widely playable than an embedded-MKV track, so AUTO writes
@@ -1000,7 +1005,12 @@ def run_encode(
         container = resolve_container(config, info)
     ffmpeg = config.ffmpeg
     vargs = build_video_args(config, info, mode, target_kbps, hw_encoder)
-    audio_attempts = _audio_attempts(config, info, container)
+    # The AUDIO step's plan first (per-track copy/convert, optional stereo track); the
+    # older whole-file attempts stay as the fallback if ffmpeg refuses it.
+    aplan = audio_plan(config, info, to_mp4=(container != Container.MKV))
+    plan_args = ffmpeg_audio_args(aplan) if info.audio else []
+    audio_attempts = ([["__plan__"]] if plan_args else []) + [
+        ["-map", "0:a?", *a] for a in _audio_attempts(config, info, container)]
     # Which subtitle tracks survive (all / forced / hoh / languages), split by kind.
     kept_subs = _select_subs(config, info.subtitles)
     text_subs = [s for s in kept_subs if s.is_text]
@@ -1023,8 +1033,8 @@ def run_encode(
         for aargs in audio_attempts:
             args = [
                 "-y", "-i", str(src),
-                "-map", "0:v:0", "-map", "0:a?", *mkv_sub_maps,
-                *vargs, *aargs, "-c:s", "copy",
+                "-map", "0:v:0", *(plan_args if aargs == ["__plan__"] else aargs), *mkv_sub_maps,
+                *vargs, "-c:s", "copy",
                 *vtc_metadata(config, mode, target_kbps, info),
                 str(out),
             ]
@@ -1047,8 +1057,8 @@ def run_encode(
             for aargs in audio_attempts:
                 args = [
                     "-y", "-i", str(src),
-                    "-map", "0:v:0", "-map", "0:a?", *sub_maps,
-                    *vargs, *aargs, *sub_flags,
+                    "-map", "0:v:0", *(plan_args if aargs == ["__plan__"] else aargs), *sub_maps,
+                    *vargs, *sub_flags,
                     *vtc_metadata(config, mode, target_kbps, info),
                     "-movflags", "+faststart+use_metadata_tags",
                     str(out),
@@ -1087,5 +1097,9 @@ def run_encode(
         ok=True, out_path=out, out_bytes=out_bytes,
         subs_embedded=subs_embedded, sidecars_made=sidecars_made,
         dropped_subs_reason="; ".join(reasons),
-        audio_action=_describe_audio(used_aargs, bool(info.audio)),
+        audio_action=(describe(aplan) if used_aargs == ["__plan__"]
+                      else _describe_audio([a for a in used_aargs if a not in ("-map", "0:a?")],
+                                           bool(info.audio))),
+        archive_reason=("a lossless soundtrack was converted"
+                        if used_aargs == ["__plan__"] and aplan.converts_lossless else ""),
     )

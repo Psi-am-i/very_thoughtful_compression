@@ -132,3 +132,52 @@ def audio_plan(config: RunConfig, info: MediaInfo, to_mp4: bool = False) -> Audi
             plan.stereo_from = main.index
             plan.stereo_first = config.audio_stereo_first
     return plan
+
+
+_ENCODER = {"aac": "aac", "ac3": "ac3", "eac3": "eac3", "flac": "flac"}
+
+
+def ffmpeg_audio_args(plan: AudioPlan) -> list[str]:
+    """The `-map`/`-c:a:N` arguments for this plan, output tracks in source order,
+    the added stereo track after the main one (or first when asked). Converted and
+    kept tracks keep their language; the stereo track is titled "Stereo" and is not
+    the default unless asked, so players still choose the main track."""
+    out: list[tuple[str, TrackAction | None]] = [("track", t) for t in plan.tracks]
+    if plan.add_stereo_kbps:
+        pos = 0 if plan.stereo_first else next(
+            (i + 1 for i, t in enumerate(plan.tracks) if t.index == plan.stereo_from), len(out))
+        out.insert(pos, ("stereo", None))
+    args: list[str] = []
+    for kind, t in out:
+        args += ["-map", f"0:{plan.stereo_from if kind == 'stereo' else t.index}"]
+    for n, (kind, t) in enumerate(out):
+        if kind == "stereo":
+            # Named for both containers: MKV reads `title`, MP4 players `handler_name`.
+            args += [f"-c:a:{n}", "aac", f"-b:a:{n}", f"{plan.add_stereo_kbps}k", f"-ac:a:{n}", "2",
+                     f"-metadata:s:a:{n}", "title=Stereo", f"-metadata:s:a:{n}", "handler_name=Stereo"]
+        elif t.action == "convert":
+            args += [f"-c:a:{n}", _ENCODER.get(t.to_codec, t.to_codec)]
+            if t.to_kbps:
+                args += [f"-b:a:{n}", f"{t.to_kbps}k"]
+        else:
+            args += [f"-c:a:{n}", "copy"]
+    if plan.add_stereo_kbps:
+        for n, (kind, t) in enumerate(out):
+            first_default = (kind == "stereo") if plan.stereo_first else (
+                kind == "track" and t.index == plan.stereo_from)
+            args += [f"-disposition:a:{n}", "default" if first_default else "0"]
+    return args
+
+
+def describe(plan: AudioPlan) -> str:
+    """One line for the report: what happened to the audio."""
+    if not plan.tracks:
+        return ""
+    bits = []
+    for t in plan.tracks:
+        if t.action == "convert":
+            src = t.codec.upper() + (f" {t.src_bps // 1000}k" if t.src_bps else "")
+            bits.append(f"{src} → {t.to_codec.upper()}{f' {t.to_kbps}k' if t.to_kbps else ''}")
+    if plan.add_stereo_kbps:
+        bits.append(f"+ AAC stereo {plan.add_stereo_kbps}k")
+    return "audio: " + ("; ".join(bits) if bits else "copied")

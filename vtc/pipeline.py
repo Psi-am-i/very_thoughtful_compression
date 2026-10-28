@@ -424,7 +424,8 @@ def review_decide(config: RunConfig, entry: dict, keep_new: bool) -> list[Note]:
     if keep_new:
         res = EncodeResult(ok=True, out_bytes=rev.stat().st_size,
                            sidecars_made=int(entry.get("sidecars_made") or 0),
-                           dropped_subs_reason=entry.get("dropped_subs_reason") or "")
+                           dropped_subs_reason=entry.get("dropped_subs_reason") or "",
+                           archive_reason=entry.get("archive_reason") or "")
         # _place relocates sidecars named after the file it moves; the review copy's
         # carry REVIEW_TAG, which the output must not inherit, so move them here.
         out = Path(entry["out"])
@@ -478,6 +479,7 @@ def _keep_for_review(config: RunConfig, ledger: Ledger, lkey: str, src_file: Pat
         "src": str(src_file), "review": str(rev), "out": str(out),
         "src_bytes": src_bytes, "out_bytes": res.out_bytes,
         "sidecars_made": res.sidecars_made, "dropped_subs_reason": res.dropped_subs_reason,
+        "archive_reason": res.archive_reason,
         "at": time.strftime("%Y-%m-%dT%H:%M:%S")})
     if ledger.enabled:
         ledger.add(lkey)
@@ -513,7 +515,11 @@ def _place(config: RunConfig, src_file: Path, out: Path, tmp: Path,
     instead of hanging the run. See netmove for the honest limits of `abort`.
     """
     notes: list[Note] = []
-    dropped = res.dropped_subs_reason
+    # Anything that makes the new file lose something the original has keeps the
+    # original even under delete: dropped subtitles, or a lossless soundtrack that
+    # was converted (Simon, 28 Oct). Both read as one reason below.
+    dropped = "; ".join(r for r in (res.dropped_subs_reason,
+                                    getattr(res, "archive_reason", "")) if r)
     overwrites_source = out == src_file
     action = config.source_action
     archived_dir: Path | None = None
@@ -557,15 +563,15 @@ def _place(config: RunConfig, src_file: Path, out: Path, tmp: Path,
         if archived_dir is None and not overwrites_source and src_file.exists():
             _archive_original()
         if dropped:
-            notes.append(Note("NOTE", f"output MP4 is missing subtitle track(s) — {dropped}; "
-                                      f"the archived original still has them"))
+            notes.append(Note("NOTE", f"the new file lost something the original has — {dropped}; "
+                                      f"the archived original still has it"))
     else:  # KEEP (only ever used with a separate output path, so never overwrites)
         if archived_dir is not None:
             notes.append(Note("NOTE", f"original moved to {archived_dir} (it was being overwritten "
                                       f"in place) — {dropped}"))
         elif dropped:
-            notes.append(Note("NOTE", f"output MP4 is missing subtitle track(s) — {dropped}; "
-                                      f"the original (kept in place) still has them"))
+            notes.append(Note("NOTE", f"the new file lost something the original has — {dropped}; "
+                                      f"the original (kept in place) still has it"))
     return notes
 
 

@@ -84,3 +84,30 @@ def test_stereo_track_is_added_from_the_main_surround_track_only():
 def test_the_expert_override_decides_every_track_by_its_own_channels():
     p = audio_plan(_cfg(AudioMode.LOSSLESS, audio_policy=AudioPolicy.AAC), _film(DTS51, DTS20))
     assert _acts(p) == [("convert", "aac", 448), ("convert", "aac", 256)]
+
+
+def test_ffmpeg_args_copy_convert_and_add_stereo_after_the_main_track():
+    from vtc.audioplan import ffmpeg_audio_args
+    p = audio_plan(_cfg(AudioMode.HIGH, audio_add_stereo=True), _film(DTS51, AC3))
+    a = ffmpeg_audio_args(p)
+    assert a[:6] == ["-map", "0:1", "-map", "0:1", "-map", "0:3"], a   # main, its stereo, AC-3
+    s = " ".join(a)
+    assert "-c:a:0 ac3 -b:a:0 640k" in s
+    assert "-c:a:1 aac -b:a:1 192k -ac:a:1 2" in s and "handler_name=Stereo" in s
+    assert "-c:a:2 copy" in s
+    assert "-disposition:a:0 default" in s and "-disposition:a:1 0" in s
+
+
+def test_the_stereo_track_can_come_first_and_be_the_default():
+    from vtc.audioplan import ffmpeg_audio_args
+    p = audio_plan(_cfg(AudioMode.PASSTHROUGH, audio_add_stereo=True, audio_stereo_first=True), _film(DTS51))
+    s = " ".join(ffmpeg_audio_args(p))
+    assert s.startswith("-map 0:1 -map 0:1") and "-disposition:a:0 default" in s and "-disposition:a:1 0" in s
+
+
+def test_a_dts_film_whose_track_is_converted_can_stay_mp4():
+    from vtc import encode
+    from vtc.config import Container
+    info = _film(DTS51)
+    assert encode.resolve_container(_cfg(AudioMode.PASSTHROUGH), info) is Container.MKV
+    assert encode.resolve_container(_cfg(AudioMode.HIGH), info) is Container.MP4
