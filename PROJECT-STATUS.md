@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-10-28 (Scout)
 **Branch:** `ui-refinements`. Not pushed to GitHub; synced with `hub`.
-**Installed app:** `/Applications/Very Thoughtful Compression.app`, v1.5.0 (version not bumped), built and installed 2026-10-28 from `a1c2c2f`. Every item below marked "built 28 Oct" is in it.
+**Installed app:** `/Applications/Very Thoughtful Compression.app`, v1.5.0 (version not bumped), built and installed 2026-10-28 from `510b105`. Every item below marked "built 28 Oct" is in it, plus the preview fixes (`339979d`).
 
 This file is the single to-do list. The detailed test steps stay in `docs/TEST-PLAN.md`, accepted-but-unbuilt ideas in `docs/FUTURE-VERSIONS.md`, and the tip-jar plan in `docs/PAYMENTS-TODO.md`. Items here point to those rather than repeat them.
 
