@@ -310,13 +310,10 @@ def _time_one(config: RunConfig, info: MediaInfo, sample: Path, tmp: Path,
                     tier_bpp=dict(config.tier_bpp),
                     max_short_edge=config.max_short_edge,
                     encoder=Encoder.HARDWARE if path == "hardware" else Encoder.SOFTWARE)
-    # The tier's real target for this file, so the sizes below are the sizes a run
-    # would actually produce rather than an arbitrary bitrate.
-    target = pipeline.decide(cfg, info)[2]
-    if target <= 0:
-        target = pipeline.target_kbps(
-            cfg.tier, info.pixels, info.fps, codec, floor_kbps=cfg.bitrate_floor_kbps,
-            bpp=cfg.bpp_for(), hevc=cfg.hevc_factors(), av1=cfg.av1_factors())
+    cfg = pipeline.with_hardware(cfg, enc_name if path == "hardware" else None)
+    # The tier's real target for this file (the run's own calculation), so the
+    # sizes below are the sizes a run would actually produce.
+    target = pipeline.file_target_kbps(cfg, info, clamp=True)
     res.target_kbps = target
     hw = enc_name if path == "hardware" else None
     args = encode.build_video_args(cfg, info, Mode.SHRINK, target, hw)

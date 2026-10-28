@@ -695,6 +695,16 @@ def plan(config: RunConfig) -> list[PlanRow]:
     return rows
 
 
+def resolve_encoder(config: RunConfig) -> RunConfig:
+    """`config` with its encoder decided — hardware if this machine has one for the
+    codec and the user allows it. Every front end must pass its config through
+    here (or with_hardware) before pricing a file: hardware H.265 has its own factor
+    and the whole-file gate is hardware-only, so an unresolved config prices a
+    different file than the run will make (28 Oct: the CLI dry-run said "shrink"
+    for files the run skipped). The probe is cached."""
+    return with_hardware(config, encode.select_hw_encoder(config))
+
+
 def with_hardware(config: RunConfig, hw_encoder: str | None) -> RunConfig:
     """`config` marked for what will really encode it: `hardware` for any hardware
     encoder, `hevc_hardware` for H.265 pricing (see HW_HEVC_SCALE). Idempotent."""

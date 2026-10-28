@@ -599,6 +599,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg = interactive_config(args.src)
     else:
         cfg = config_from_args(args)
+    # Priced as the run will encode it: the header, the dry-run and the run agree.
+    cfg = pipeline.resolve_encoder(cfg)
 
     # The Utilities take a single file as readily as a folder, so "src is not a
     # directory" is only an error for the paths that actually scan a tree.

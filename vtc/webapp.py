@@ -448,7 +448,7 @@ def build_config(src: Path, a: dict) -> RunConfig:
         cfg.max_short_edge = _frame_cap(a, adv)
     # Hardware H.265 is priced on its own factor; decided here so the estimate, the
     # history signature and the run all agree (the probe is cached).
-    return pipeline.with_hardware(cfg, encode.select_hw_encoder(cfg))
+    return pipeline.resolve_encoder(cfg)
 
 
 _AUDIO_POLICY = {"passthrough": AudioPolicy.PASSTHROUGH, "aac": AudioPolicy.AAC,

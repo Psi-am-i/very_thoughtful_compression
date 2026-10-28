@@ -1,0 +1,66 @@
+"""One calculation per quantity (Simon, 28 Oct): every front end must price a file
+exactly as the run does. These tests build the same settings every way the app
+does and compare the engine's answers, so a front end that re-derives a number,
+or forgets to resolve its encoder, fails here rather than on someone's library."""
+from __future__ import annotations
+
+import builtins
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from vtc import cli, encode, pipeline, webapp  # noqa: E402
+from vtc.ffprobe import AudioTrack, MediaInfo  # noqa: E402
+from vtc.model import OutCodec, Tier  # noqa: E402
+
+LIB = Path("/lib")
+
+
+def _film(name="film.mkv", mbps=8.0, audio_kbps=1536, video_tagged=True) -> MediaInfo:
+    return MediaInfo(path=LIB / name, ok=True, vcodec="h264", width=1920, height=1080,
+                     fps=23.976, duration=7200.0,
+                     bit_rate=int(mbps * 1e6) if video_tagged else 0,
+                     container_bit_rate=int(mbps * 1e6) + audio_kbps * 1000,
+                     audio=[AudioTrack(index=1, codec="dts", channels=6)],
+                     audio_bps=audio_kbps * 1000)
+
+
+@pytest.fixture
+def hw(monkeypatch):
+    """A machine with hardware H.264/H.265, whatever this one has."""
+    monkeypatch.setattr(encode, "select_hw_encoder",
+                        lambda c: None if c.encoder.value == "software"
+                        else {"h264": "h264_videotoolbox", "h265": "hevc_videotoolbox"}.get(c.out_codec.value))
+
+
+def _app(codec, quality):
+    return webapp.build_config(LIB, {"codec": {"h264": 0, "h265": 1}[codec], "quality": quality,
+                                     "saving": 1, "encoder": 0, "dest": 1, "adv": {}})
+
+
+def _cli_flags(codec, tier):
+    a = cli.build_parser().parse_args([str(LIB), "--codec", codec, "--tier", tier])
+    return pipeline.resolve_encoder(cli.config_from_args(a))
+
+
+def _cli_prompts(monkeypatch, codec, tier_n):
+    answers = iter([{"h264": "1", "h265": "2"}[codec], str(tier_n)])
+    monkeypatch.setattr(builtins, "input", lambda *_: next(answers, ""))
+    monkeypatch.setattr(builtins, "print", lambda *a, **k: None)
+    return pipeline.resolve_encoder(cli.interactive_config(LIB))
+
+
+@pytest.mark.parametrize("codec,tier,qi", [("h265", "excellent", 2), ("h264", "good", 1),
+                                            ("h265", "ok", 0)])
+def test_every_front_end_prices_a_file_the_same(hw, monkeypatch, codec, tier, qi):
+    info = _film()
+    configs = {"app": _app(codec, qi), "cli flags": _cli_flags(codec, tier),
+               "cli prompts": _cli_prompts(monkeypatch, codec, qi + 1)}
+    targets = {k: pipeline.file_target_kbps(c, info) for k, c in configs.items()}
+    decisions = {k: pipeline.decide(c, info)[:2] for k, c in configs.items()}
+    assert len(set(targets.values())) == 1, targets
+    assert len(set(decisions.values())) == 1, decisions
+    assert all(c.hardware for c in configs.values()), "every front end resolves its encoder"
