@@ -365,10 +365,12 @@ def test_mkv_with_srt_or_ass_subtitles_converts_to_mp4():
         assert not (d / "srt.mkv").exists() and (d / "srt.mp4").exists()
         subs = probe(d / "srt.mp4", "ffprobe").subtitles
         assert [s.codec for s in subs] == ["mov_text"], subs
+        assert res.note == "mkv → mp4 · SRT subtitles converted", res.note
 
         assert U.mp4_incompatible_codec(_cfg(d), d / "ass.mkv") is None
         res = U.remux_faststart(_cfg(d), d / "ass.mkv", container="mp4")
         assert res.ok, res.error
+        assert "styling dropped, every line kept" in res.note, res.note
         assert [s.codec for s in probe(d / "ass.mp4", "ffprobe").subtitles] == ["mov_text"]
 
 

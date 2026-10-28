@@ -8913,7 +8913,7 @@ function uSizeLine(sb, ob, fx){
   const act=(fx&&fx.action)||'';
   if(act==='reencode' && sb && ob) return `${uMB(sb/1e6)} → ${uMB(ob/1e6)}`;
   if(act==='reindex') return 'index rebuilt';
-  return (fx && fx.note && /→/.test(fx.note)) ? fx.note : 'remuxed';
+  return (fx && fx.note && /→/.test(fx.note)) ? fx.note.split(' · ')[0] : 'remuxed';
 }
 window.__vtcUtilFixed = (p)=>{
   p=p||{};
@@ -8970,7 +8970,8 @@ function uModelReport(chosen, stopped){
       const ob = (+fx.after||0) || sb;
       saved += (sb-ob);
       rows.push({ f: fx.newName||r.f, path: fx.newPath||r.path, t:'ok', noTrash:true,
-        sbytes:sb, obytes:ob, detail: fx.note || uFixVerb(fx), d: uSizeLine(sb, ob, fx) });
+        sbytes:sb, obytes:ob, detail: uFixVerb(fx) + (fx.note ? ' · ' + fx.note : ''),
+        d: uSizeLine(sb, ob, fx) });
       return;
     }
     if(fx && !fx.ok){

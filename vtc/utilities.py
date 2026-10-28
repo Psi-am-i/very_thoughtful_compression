@@ -686,17 +686,19 @@ def remux_faststart(config: RunConfig, path: Path, container: str = "keep",
         if clash:
             res.error = clash.detail
             return res
+    converted: list[str] = []      # subtitle codecs rewritten as mov_text on the way
     if to_mkv:
         args = ["-i", str(path), "-map", "0", "-c", "copy", "-cues_to_front", "1"]
     else:
         # Every map is optional so an audio-only or subtitle-less file doesn't fail.
         args = ["-i", str(path), "-map", "0:v?", "-map", "0:a?", "-map", "0:s?",
                 "-c", "copy", "-movflags", "+faststart", "-f", "mp4"]
-        # MP4 holds text subtitles only as mov_text; SRT and WebVTT cannot be
+        # MP4 holds text subtitles only as mov_text; SRT, WebVTT and ASS cannot be
         # stream-copied in (ffmpeg: "Could not find tag for codec subrip").
-        # mp4_incompatible_codec above has refused anything that would lose content.
+        # mp4_incompatible_codec above has refused picture subtitles.
         subs = probe(path, config.ffprobe).subtitles if src_ext not in _MP4_EXTS else []
-        if any((t.codec or "").lower() != "mov_text" for t in subs):
+        converted = sorted({(t.codec or "").lower() for t in subs} - {"mov_text"})
+        if converted:
             args[-4:-4] = ["-c:s", "mov_text"]
     tmp = _temp_beside(path, "faststart", want)
     r = _run(config, [*args, str(tmp)])
@@ -718,6 +720,12 @@ def remux_faststart(config: RunConfig, path: Path, container: str = "keep",
         if dest != path:
             path.unlink(missing_ok=True)
             res.note = f"{src_ext.lstrip('.')} → {want.lstrip('.')}"
+            if converted:
+                styled = [c for c in converted if c in ("ass", "ssa")]
+                names = {"subrip": "SRT", "srt": "SRT", "webvtt": "WebVTT", "vtt": "WebVTT"}
+                res.note += (f" · {', '.join(sorted({names.get(c, c.upper()) for c in converted}))} "
+                             f"subtitles converted"
+                             + (" (styling dropped, every line kept)" if styled else ""))
         res.path, res.ok = dest, True
         return res
     finally:
