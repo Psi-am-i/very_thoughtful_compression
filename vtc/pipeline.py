@@ -460,6 +460,18 @@ class PlanRow:
     mode: Mode | None          # set if the file would be processed
     outcome: Outcome | None    # set if the file would be skipped
     target_kbps: int
+    size: int = 0              # bytes on disk today
+    predicted: int = 0         # predict_output_bytes for what the run would do
+    work: float = 0.0          # output pixel-frames to encode (0 unless encoded)
+    trial_skip: bool = False   # an encode already tried and thrown away (Ledger trials)
+
+    @property
+    def encodes(self) -> bool:
+        return self.mode in (Mode.SHRINK, Mode.TRANSCODE)
+
+    @property
+    def saved(self) -> int:
+        return max(0, self.size - self.predicted) if self.size else 0
 
     @property
     def src_kbps(self) -> float:
@@ -557,15 +569,11 @@ def modern_review(config: RunConfig, probed, top_n: int = 200) -> dict:
             continue
         if classify_codec(info.vcodec) is not CodecCategory.MODERN:
             continue
-        mode, _outcome, target = decide(open_cfg, info)
-        if mode is not Mode.SHRINK or target <= 0:
+        r = plan_file(open_cfg, info, size)
+        if r.mode is not Mode.SHRINK or r.target_kbps <= 0 or r.saved <= 0:
             continue
-        saved = size - predict_output_bytes(open_cfg, info, size, mode, target)
-        if saved <= 0:
-            continue
+        target, saved = r.target_kbps, r.saved
         src_kbps = info.effective_bps / 1000.0
-        dims = capped_dims(info.display_width, info.display_height, config.max_short_edge)
-        out_w, out_h = dims if dims else (info.display_width, info.display_height)
         rows.append({
             "name": info.path.name,
             "path": str(info.path),
@@ -574,7 +582,7 @@ def modern_review(config: RunConfig, probed, top_n: int = 200) -> dict:
             "kbps": round(src_kbps),
             "over": round(src_kbps / target, 1) if target else 0.0,
             "seconds": info.duration or 0.0,
-            "work": encode_work(out_w, out_h, info.fps, info.duration or 0.0),
+            "work": r.work,
         })
     rows.sort(key=lambda r: (-r["saved_bytes"], r["path"]))
     return {
@@ -683,16 +691,45 @@ def probe_many(config: RunConfig, files, stale=None, workers: int = PROBE_WORKER
                 fut.cancel()
 
 
-def plan(config: RunConfig) -> list[PlanRow]:
-    """Probe + decide for every file WITHOUT encoding — powers `--dry-run`."""
-    rows: list[PlanRow] = []
-    for info in probe_many(config, iter_video_files(config)):
-        if not info.ok or not info.vcodec:
-            rows.append(PlanRow(info.path, info, None, Outcome.SKIP_CODEC, 0))
-            continue
-        mode, outcome, target = decide(config, info)
-        rows.append(PlanRow(info.path, info, mode, outcome, target))
-    return rows
+def plan_file(config: RunConfig, info: MediaInfo, size: int | None = None,
+              trials: "Ledger | None" = None) -> PlanRow:
+    """What the run would do with one file, and what it would cost — THE per-file
+    evaluation. The Confirm estimate, the software picker, the modern review, the
+    run clock, the CLI dry-run and the preview panels all read these rows, so no
+    screen can price a file differently from the run (Simon, 28 Oct).
+
+    `trials` (a Ledger) applies the trial memory the run applies: a hardware encode
+    already tried and discarded at this target is a skip, as process_file treats it.
+    `config` must have its encoder resolved (resolve_encoder / with_hardware).
+    """
+    if size is None:
+        try:
+            size = info.path.stat().st_size
+        except OSError:
+            size = 0
+    if not info.ok or not info.vcodec:
+        return PlanRow(info.path, info, None, Outcome.SKIP_CODEC, 0, size=size, predicted=size)
+    mode, outcome, target = decide(config, info)
+    trial = False
+    if mode is Mode.SHRINK and trials is not None and trials.trial_says_skip(info.path, target):
+        mode, outcome, trial = None, Outcome.SKIP_MIN_SAVING, True
+    predicted = predict_output_bytes(config, info, size, mode, target) if mode else size
+    work = 0.0
+    if mode in (Mode.SHRINK, Mode.TRANSCODE):
+        dims = capped_dims(info.display_width, info.display_height, config.max_short_edge)
+        w, h = dims if dims else (info.display_width, info.display_height)
+        work = encode_work(w, h, info.fps or 0.0, info.duration or 0.0)
+    return PlanRow(info.path, info, mode, outcome, target, size=size, predicted=predicted,
+                   work=work, trial_skip=trial)
+
+
+def plan(config: RunConfig, probed=None, trials: "Ledger | None" = None) -> list[PlanRow]:
+    """plan_file for every file WITHOUT encoding. `probed` is (MediaInfo, size)
+    pairs already measured (the GUI's cache); without it the folder is probed."""
+    if probed is not None:
+        return [plan_file(config, info, size, trials) for info, size in probed]
+    return [plan_file(config, info, None, trials)
+            for info in probe_many(config, iter_video_files(config))]
 
 
 def resolve_encoder(config: RunConfig) -> RunConfig:

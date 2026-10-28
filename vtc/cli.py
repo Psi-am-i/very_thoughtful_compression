@@ -23,7 +23,7 @@ from .config import AudioPolicy, Container, Encoder, OutputMode, RunConfig, Sour
 from .model import OutCodec, Tier, av1_factor, hevc_factor
 from .pipeline import PlanRow
 from .report import human_bytes
-from .result import FileResult, Outcome
+from .result import FileResult, Mode, Outcome
 
 _OUTCOME_LINE = {
     Outcome.SHRINK: "DONE   shrink",
@@ -395,7 +395,9 @@ def _plan_action(row: PlanRow) -> str:
 
 
 def _print_dry_run(cfg: RunConfig) -> int:
-    rows = pipeline.plan(cfg)
+    # The run's own per-file evaluation, trial memory included (pipeline.plan_file).
+    trials = pipeline.Ledger(cfg)
+    rows = pipeline.plan(cfg, trials=trials)
     if not rows:
         print("  (no video files found)")
         return 0
@@ -405,8 +407,7 @@ def _print_dry_run(cfg: RunConfig) -> int:
     # Re-decide against the same shortlist the run would use.
     if cfg.reencode_modern and cfg.modern_max_files > 0:
         cfg = replace(cfg, modern_files=pipeline.pick_modern_shortlist(cfg, rows))
-        rows = [PlanRow(r.path, r.info, *pipeline.decide(cfg, r.info))
-                if r.info.ok and r.info.vcodec else r for r in rows]
+        rows = [pipeline.plan_file(cfg, r.info, r.size, trials) for r in rows]
     print(f"  {'file':<44s} {'res':>9s} {'codec':>6s} {'src':>8s} {'→':^3s} {'action':<10s} {'target':>8s} {'~save':>6s}")
     print("  " + "─" * 100)
     est_saved = 0.0
@@ -416,19 +417,14 @@ def _print_dry_run(cfg: RunConfig) -> int:
         name = r.path.name if len(r.path.name) <= 44 else r.path.name[:41] + "..."
         res = f"{r.info.width}x{r.info.height}" if r.info.width else "?"
         srcmbps = f"{r.src_kbps/1000:.1f}M" if r.src_kbps else "?"
-        # Pass the config: without it this falls back to the bitrate ratio, which
-        # ignores audio and so promises savings that cannot arrive.
-        sav = r.projected_saving(cfg)
+        # predict_output_bytes on the whole file (audio included), via the plan row.
+        sav = (r.saved / r.size) if r.encodes and r.size else (0.0 if r.mode is Mode.REMUX else None)
         tgt = f"{r.target_kbps/1000:.1f}M" if r.target_kbps else "—"
         savtxt = f"{sav*100:.0f}%" if sav else ("0%" if sav == 0.0 else "—")
-        try:
-            size = r.path.stat().st_size
-        except OSError:
-            size = 0
-        if sav:
-            est_saved += size * sav
+        if r.encodes:
+            est_saved += r.saved
             n_change += 1
-            work_src += size
+            work_src += r.size
         print(f"  {name:<44s} {res:>9s} {r.info.vcodec or '?':>6s} {srcmbps:>8s} "
               f"{'→':^3s} {_plan_action(r):<10s} {tgt:>8s} {savtxt:>6s}")
     print("  " + "─" * 100)

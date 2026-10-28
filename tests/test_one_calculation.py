@@ -64,3 +64,36 @@ def test_every_front_end_prices_a_file_the_same(hw, monkeypatch, codec, tier, qi
     assert len(set(targets.values())) == 1, targets
     assert len(set(decisions.values())) == 1, decisions
     assert all(c.hardware for c in configs.values()), "every front end resolves its encoder"
+
+
+def _library():
+    """A mixed shelf: lean, fat, fat-with-DTS, MKV without a per-stream bitrate."""
+    return [(_film("lean.mp4", mbps=3.0, audio_kbps=192), 3_000_000_000),
+            (_film("fat.mp4", mbps=14.0, audio_kbps=448), 13_000_000_000),
+            (_film("dts.mkv", mbps=9.0, audio_kbps=1536), 9_500_000_000),
+            (_film("untagged.mkv", mbps=12.0, audio_kbps=640, video_tagged=False), 11_500_000_000)]
+
+
+def test_estimate_picker_and_plan_agree_to_the_byte(hw, tmp_path):
+    lib = [(replace_path(i, tmp_path), size) for i, size in _library()]
+    api = webapp.Api()
+    api._adv = {}
+    api._src = tmp_path
+    api._probes = lib
+    api._probed_for = tmp_path
+    answers = {"codec": 1, "quality": 1, "saving": 1, "encoder": 0, "dest": 1, "adv": {}}
+    cfg = webapp.build_config(tmp_path, answers)
+    rows = pipeline.plan(cfg, lib, trials=pipeline.Ledger(cfg))
+    enc = [r for r in rows if r.encodes]
+    assert enc, "the shelf should have something to encode at GOOD"
+    est = api.estimate(answers)
+    assert est["work_files"] == len(enc)
+    assert est["work_bytes"] == sum(r.size for r in enc)
+    assert est["work_out_bytes"] == sum(r.predicted for r in enc)
+    picks = {Path(f["path"]).name: f["saving"] for f in api.reencode_candidates(answers)["files"]}
+    assert picks == {r.path.name: round(100 * r.saved / r.size) for r in enc}
+
+
+def replace_path(info, folder):
+    from dataclasses import replace
+    return replace(info, path=folder / info.path.name)

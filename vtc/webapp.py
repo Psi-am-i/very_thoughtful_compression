@@ -2218,24 +2218,20 @@ class Api:
         # 6.4 GB". So these are totalled separately and it is these the UI leads on.
         work_src = work_out = 0
         need_max, need_name = 0, ""          # the one output that needs the most room
-        trials = pipeline.Ledger(config)     # an encode already tried and thrown away is a skip
-        for info, size in self._probes:
-            mode, _outcome, target = pipeline.decide(config, info)
-            if mode is Mode.SHRINK and trials.trial_says_skip(info.path, target):
-                mode = None
-            predicted = pipeline.predict_output_bytes(config, info, size, mode, target)
-            if mode is not None:
-                need = pipeline.space_needed(config, info, size, mode, target)
+        # The run's own per-file evaluation (pipeline.plan_file), trial memory included.
+        for r in pipeline.plan(config, self._probes, trials=pipeline.Ledger(config)):
+            if r.mode is not None:
+                need = pipeline.space_needed(config, r.info, r.size, r.mode, r.target_kbps)
                 if need > need_max:
-                    need_max, need_name = need, info.path.name
-            if mode in (Mode.SHRINK, Mode.TRANSCODE):
+                    need_max, need_name = need, r.path.name
+            if r.encodes:
                 reencoded += 1
-                work_src += size
-                work_out += predicted
+                work_src += r.size
+                work_out += r.predicted
             else:                                             # remux (~same size) or skip
                 skipped += 1
-            out_bytes += predicted
-            src_bytes += size
+            out_bytes += r.predicted
+            src_bytes += r.size
         ratio = (out_bytes / src_bytes) if src_bytes else 1.0   # sample's out/in ratio
         sample = len(self._probes)
         measured = self._probed_for == self._src
@@ -2297,12 +2293,13 @@ class Api:
             return {"error": str(e)}
         config = self._with_modern_shortlist(config)
         rows = []
-        for info, size in self._probes:
-            mode, _outcome, target = pipeline.decide(config, info)
-            if mode not in (Mode.SHRINK, Mode.TRANSCODE):
+        # Same rows as the estimate: the saving shown is predict_output_bytes on the
+        # whole file (audio included), and a discarded trial is not offered.
+        for r in pipeline.plan(config, self._probes, trials=pipeline.Ledger(config)):
+            if not r.encodes:
                 continue
-            src_kbps = info.effective_bps / 1000.0
-            saving = max(0.0, 1.0 - target / src_kbps) if src_kbps > 0 else 0.0
+            info, size = r.info, r.size
+            saving = (r.saved / size) if size else 0.0
             rows.append({
                 "path": str(info.path.resolve()),
                 "name": info.path.name,
@@ -2350,10 +2347,10 @@ class Api:
             _apply_advanced(cfg, self._adv)
         cfg = pipeline.with_hardware(replace(cfg, tier=tier, out_codec=codec), hw)
         target = pipeline.file_target_kbps(cfg, info)
-        mode, _skip, _t = pipeline.decide(cfg, info)
+        row = pipeline.plan_file(cfg, info, src_size, trials=pipeline.Ledger(cfg))
         return {"fullBytes": pipeline.predict_output_bytes(cfg, info, src_size, Mode.SHRINK,
                                                            target, cap=False),
-                "runs": mode in (Mode.SHRINK, Mode.TRANSCODE),
+                "runs": row.encodes,
                 "aboveSource": target * 1000 >= info.effective_bps}
 
     def preview_verdicts(self, answers: dict | None = None):
@@ -2725,6 +2722,9 @@ class Api:
         # (the "14 in the estimate, 389 in the run" divergence). Until the probe is
         # complete we genuinely don't know, so we still assume work then.
         cache_complete = self._probed_for is not None and self._probed_for == config.src
+        # One evaluation per file, shared by the clock and the work count below, and
+        # the same rows the Confirm estimate read (pipeline.plan_file).
+        plan_rows = {r.path: r for r in pipeline.plan(config, self._probes, trials=run_ledger)}
 
         def _resumed(f: Path) -> bool:
             if not run_ledger.enabled:
@@ -2744,14 +2744,15 @@ class Api:
             faster. Capping a 4K library at 1080p quarters the work, and the clock
             has to say so or it quotes four times the truth.
             """
-            mode = pipeline.decide(config, info)[0]
-            if mode in (Mode.SHRINK, Mode.TRANSCODE):
+            row = plan_rows.get(info.path) or pipeline.plan_file(config, info, trials=run_ledger)
+            mode = row.mode
+            if row.encodes:
                 # This file's OWN speed: a ticked file is software even on a
                 # hardware run, and it dominates the clock when it is. The ratio
                 # between the two constants still holds when the rate itself is
                 # measured, since a measurement is taken on one path or the other.
                 r = rate * (SW_SPEED / enc_speed) if config.forces_software(info.path) else rate
-                secs = pipeline.encode_seconds(config, info, r)
+                secs = (row.work / r) if row.work > 0 and r > 0 else 0.0
                 if secs > 0:
                     return secs
                 # Not knowable from this file — no geometry, or no length. Assume a
@@ -2787,9 +2788,8 @@ class Api:
             info = probe_by_path.get(f)
             if info is None or not info.ok:
                 return not cache_complete
-            mode, _o, target = pipeline.decide(config, info)
-            if mode is Mode.SHRINK and run_ledger.trial_says_skip(f, target):
-                return False                     # tried before, would be thrown away again
+            row = plan_rows.get(f) or pipeline.plan_file(config, info, trials=run_ledger)
+            mode = row.mode                      # a discarded trial is already a skip here
             if mode is Mode.REMUX:
                 # A remux is real work too: on a network share a 3 GB file is read,
                 # rewritten and copied back, minutes each. Left out, a folder of them
