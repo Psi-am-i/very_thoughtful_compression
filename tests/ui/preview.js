@@ -29,20 +29,24 @@ setTimeout(()=>{
   w.eval('resetAll()');
   ck('start over hands the previews back to the run', w.eval('PV.codecPicked'), false);
 
-  // left-alone tiers (Uncut Gems: 0.057 BPP source, every tier above it)
-  w.eval("answers.saving=1; answers.quality=2;");
-  w.__vtcPreviewStart({w:1920,h:1040,n:6,codec:'H.264',fps:23.976,srcSize:3.2e9,srcBpp:0.057,dur:8100,seg:5,name:'gems.mkv'});
-  [['Source',0.057],['OK',0.0965],['Good',0.1286],['Excellent',0.1688],['Stellar',0.209],['Insane',0.2492]]
-    .forEach(([l,b],i)=>w.__vtcPreviewPanel({i,key:l.toLowerCase(),label:l,codec:'H.264',bytes:2e6,bpp:b,url:'about:blank'}));
-  ck('every tier is marked', d.querySelectorAll('#grid .cell.alone').length, 5);
-  ck('the note says the previews cannot differ', /cannot show a difference/.test($('#prev-note').textContent), true);
-  ck('the deck pairs Source with the run\'s tier', [w.eval("$('#cmp-a-sel').value"), w.eval("$('#cmp-b-sel').value")], ['0','3']);
-  // a fat source: only tiers near it are left alone
-  w.__vtcPreviewStart({w:1920,h:1040,n:6,codec:'H.264',fps:23.976,srcSize:9e9,srcBpp:0.2,dur:8100,seg:5,name:'fat.mkv'});
-  [['Source',0.2],['OK',0.0965],['Good',0.1286],['Excellent',0.1688],['Stellar',0.209],['Insane',0.2492]]
-    .forEach(([l,b],i)=>w.__vtcPreviewPanel({i,key:l.toLowerCase(),label:l,codec:'H.264',bytes:2e6,bpp:b,url:'about:blank'}));
-  ck('only the tiers the run would skip are marked',
-     [...d.querySelectorAll('#grid .cell.alone')].map(c=>c.dataset.i), ['3','4','5']);
-  ck('...and the note is not the all-identical warning', /cannot show a difference/.test($('#prev-note').textContent), false);
+  // Panels are never dimmed. Sizes and tags come from the engine with each panel
+  // (fullBytes = predict_output_bytes, runs = decide(), aboveSource = target ≥ source).
+  w.__vtcPreviewStart({w:1920,h:1040,n:6,codec:'H.264',fps:23.976,srcSize:8.22e9,srcBpp:0.176,dur:6587,seg:5,name:'splash.mkv'});
+  const P=[['Source',0.176,null],['OK',0.0965,{fullBytes:5.10e9,runs:true,aboveSource:false}],
+           ['Good',0.1286,{fullBytes:6.35e9,runs:true,aboveSource:false}],
+           ['Excellent',0.1688,{fullBytes:7.94e9,runs:false,aboveSource:false}],
+           ['Stellar',0.209,{fullBytes:9.53e9,runs:false,aboveSource:true}],
+           ['Insane',0.2492,{fullBytes:11.1e9,runs:false,aboveSource:true}]];
+  P.forEach(([l,b,x],i)=>w.__vtcPreviewPanel(Object.assign({i,key:l.toLowerCase(),label:l,codec:'H.264',bytes:3e6,bpp:b,url:'about:blank'}, x||{})));
+  const meta=i=>d.querySelector(`#grid .cell-m[data-mrow="${i}"]`).textContent;
+  ck('no panel is dimmed', d.querySelectorAll('#grid .cell.alone').length, 0);
+  ck('the size is the engine prediction, not the clip scaled up', /5\.10 GB/.test(meta('1')), true);
+  ck('a real saving reads as a size reduction', /38% size reduction/.test(meta('1')), true);
+  ck('...with no tag', /wasteful|little to no/.test(meta('1')), false);
+  ck('a tier the run would not re-encode is similar to source', /similar to source · little to no savings/.test(meta('3')), true);
+  ck('...and still states its size reduction', /3% size reduction/.test(meta('3')), true);
+  ck('a tier above the source density is wasteful for it', /wasteful for this source/.test(meta('4')), true);
+  ck('...and says how much larger', /16% larger/.test(meta('4')), true);
+  ck('the old words are gone', /left alone|above source/i.test(d.querySelector('#grid').textContent), false);
   process.stdout.write(JSON.stringify(out)); process.exit(0);
 }, 1200);

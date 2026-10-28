@@ -1603,8 +1603,15 @@ body{
 .pv-grp .pv-f-file .pv-f-l{display:none}
 /* Two-way switches fill their row, so "Software" is never cut off. */
 .pv-grp .pv-codec{display:flex;width:100%}
-.pv-grp .pv-codec button{flex:1;padding:5px 4px;letter-spacing:.02em;min-width:0}
-.pv-grp .pv-f{grid-template-columns:58px minmax(0,1fr)}
+/* "Hardware"/"Software" overran these in the app (28 Oct; in Chromium the old
+   11px/.02em left 3px). Each button is never narrower than its own text, and the
+   control column grows into the group's spare width to make room, whatever the
+   renderer's glyph widths. */
+.pv-grp .pv-codec button{flex:1 0 auto;padding:5px 4px;font-size:10.5px;letter-spacing:0;
+  min-width:max-content;white-space:nowrap}
+/* 66px: "POSITION" is 66px wide in its tracked caps and ran into the slider at 58.
+   66 + 8 gap + the two-way switch at its text width (~117px) fits the 197px group. */
+.pv-grp .pv-f{grid-template-columns:66px minmax(max-content,1fr)}
 .tp-tool.pv-primary{letter-spacing:.06em}
 .pv-grp-h{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.2em;
   text-transform:uppercase;color:var(--accent);font-weight:600}
@@ -1671,21 +1678,17 @@ body{
 .cell-m b{color:var(--ink);font-weight:600}
 .cell-m .cd{color:var(--ink-2)}
 .cell-m .df{color:var(--accent)} .cell-m .df.sm{color:var(--ink-3)}
-/* A tier the run would leave alone on this file: its panel cannot differ from the
-   source, so say so on the panel instead of letting it look like a working tier. */
-.cell-m .alone-tag{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.08em;
-  text-transform:uppercase;padding:1px 6px;border-radius:3px;background:var(--warn);color:#1a1200}
-.cell.alone .frame{opacity:.55}
-#prev-note.warn{color:var(--ink);border-left:2px solid var(--warn-line);padding-left:10px}
 .cell-m .sep{font-style:normal;color:var(--ink-3);opacity:.6}
 /* preview codec toggle — lives in the control column, and travels into the
    enlarged view so a codec can be switched without leaving it */
+.cell-m .alone-tag{font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.06em;
+  padding:1px 6px;border-radius:3px;background:var(--warn);color:#1a1200}
 .pv-codec{display:inline-flex;border:1px solid var(--rule);border-radius:var(--r);overflow:hidden}
 .pv-codec button{font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;
   letter-spacing:.08em;padding:5px 12px;border:0;cursor:pointer;background:var(--paper-hi);color:var(--ink-3)}
 .pv-codec button.on{background:var(--accent);color:#fff}
 .pv-pos{display:inline-flex;align-items:center;gap:8px;font-size:11px;color:var(--ink-3);letter-spacing:.06em}
-.pv-pos input[type=range]{flex:1;min-width:0;accent-color:var(--accent);cursor:pointer}
+.pv-pos input[type=range]{flex:1;width:0;min-width:0;accent-color:var(--accent);cursor:pointer}
 .pv-pos b{color:var(--ink-2);font-weight:600;min-width:44px;text-align:right}
 .tp-tool{font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;
   letter-spacing:.1em;text-transform:uppercase;padding:4px 9px;cursor:pointer;
@@ -4733,6 +4736,7 @@ $('#commit').onclick=()=>{
     answers[q.id]=oi;
     if(q.id==='resize') syncResizeHeight();   // keep the previews on the run's frame size
     if(q.id==='codec' || q.id==='encoder') pvFollowRun();   // previews start as the run will encode
+    else pvVerdicts();                                       // saving, tier, size cap: re-judge the panels
     if(q.id==='quality' && !PV.pairPicked) pvFillCompare();  // the deck shows the run's tier
     if(q.id==='saving') pvRenderMeta(), pvNote();             // "left alone" depends on the bar
     // The IGNORE step is now a readout (rules are set in Advanced), so committing it
@@ -7699,10 +7703,16 @@ const humanMB = b => b>=1e6 ? (b/1e6).toFixed(2)+' MB' : Math.max(1,(b/1e3)|0)+'
 // The whole-FILE size, not the 5-second clip's. Panel 0 is the source, so its real
 // file size; every tier scales its clip up by the file's full duration — an honest
 // estimate of what the finished file will weigh.
+// A tier's whole-file size: the engine's own prediction (pipeline.predict_output_bytes,
+// the number the Confirm estimate and the run use), sent with each panel. The clip is
+// for looking at; scaled up by duration it inherits whatever those five seconds were
+// (Splash, 28 Oct: a dark 5.4 Mbps stretch of an 8.4 Mbps film made every tier read
+// as a 30–50% saving). Duration scaling is left only for the standalone mock.
 function pvFullSize(i, m){
   if(i==='0' || (m && m.label==='Source')) return PV.srcSize || (m && m.bytes) || 0;
+  if(m && m.fullBytes) return m.fullBytes;
   const scale = (PV.fullDur && PV.seg) ? PV.fullDur/PV.seg : 1;
-  return (m && m.bytes ? m.bytes : 0) * scale;
+  return ((m && m.bytes) || 0) * scale;
 }
 // Source readout under the filename (and in the fullscreen bar): dimensions, frame
 // rate, real density, whole-file size.
@@ -7728,15 +7738,17 @@ function pvRenderMeta(){
     // BPP (Bits per Pixel, per Frame): the source's real density on panel 0, each
     // tier's target density on the rest. Seeing source ≤ tier explains a small shrink.
     if(m.bpp) parts.push(`<span class="cd">${m.bpp.toFixed(3)} BPP</span>`);
-    const cell=el.closest('.cell');
-    const alone = i!=='0' && pvLeftAlone(m.bpp);
-    if(cell) cell.classList.toggle('alone', alone);
-    if(alone) parts.push(`<span class="alone-tag" title="The source is ${(+PV.srcBpp).toFixed(3)} BPP. At this tier the run would leave the file alone, so this panel cannot look better than the source.">${m.bpp>=PV.srcBpp?'above source':'left alone'}</span>`);
+    // Every tier is shown as it would look at that setting, never dimmed (Simon,
+    // 28 Oct: dimming read as broken). The tag is the run's own decision, sent by the
+    // engine (pipeline.decide), in Simon's words: a tier at or above the source's
+    // density is wasteful for it; one the run would not re-encode is similar to it.
+    if(i!=='0' && m.runs===false)
+      parts.push(`<span class="alone-tag">${m.aboveSource ? 'wasteful for this source'
+                                         : 'similar to source · little to no savings'}</span>`);
     if(full && srcFull){
       if(i==='0'){ parts.push(`<span class="df sm">source</span>`); }
       else { const d=Math.round((full/srcFull-1)*100);
-        const sign = d>0?'+':d<0?'−':'';
-        parts.push(`<span class="df${d>0?'':' sm'}">${sign}${Math.abs(d)}%</span>`); }
+        parts.push(`<span class="df${d>0?'':' sm'}">${d>0 ? `${d}% larger` : `${Math.abs(d)}% size reduction`}</span>`); }
     }
     el.innerHTML=parts.join('<i class="sep">·</i>');
   });
@@ -7759,7 +7771,8 @@ window.__vtcPreviewPanel = (p)=>{
   if(!PV.started) buildPreviewGrid(6);
   const cell=$('#grid').querySelector(`.cell[data-i="${p.i}"]`); if(!cell) return;
   const te=$('#grid').querySelector(`[data-t="${p.i}"]`); if(te) te.textContent=p.label||('#'+p.i);
-  PV.meta[p.i]={label:p.label, codec:p.codec, bytes:p.bytes||0, bpp:p.bpp||0, url:p.url, error:!!p.error};
+  PV.meta[p.i]={label:p.label, codec:p.codec, bytes:p.bytes||0, bpp:p.bpp||0, url:p.url, error:!!p.error,
+    fullBytes:p.fullBytes||0, runs:p.runs, aboveSource:!!p.aboveSource};
   pvRenderMeta(); pvFillCompare(); pvNote();
   // The fullscreen pickers are built when the compare view OPENS. Panels stream in
   // one tier at a time, so opening it early left those two dropdowns frozen with
@@ -7780,7 +7793,7 @@ window.__vtcPreviewPanel = (p)=>{
   v.onerror=()=>{ cell.classList.add('failed'); const sp=cell.querySelector('.spin span'); if(sp) sp.textContent="can't play"; };
   v.src=p.url; v.load();
 };
-window.__vtcPreviewDone = ()=>{ setEncodingUI(false);
+window.__vtcPreviewDone = ()=>{ setEncodingUI(false); pvVerdicts();
   pvNote();
   // Any regenerate — a new sample OR a retuned tier bpp — rebuilds the panels. If
   // the enlarged wipe is open, re-point it at the fresh encodes so a bpp change is
@@ -7934,9 +7947,7 @@ const bigOn=()=>{                                    // grid fullscreen (all tie
   $('#grid').classList.remove('pair');
   $('#grid').querySelectorAll('.cell').forEach(c=>c.classList.remove('off'));
   $('#big-grid').appendChild($('#grid')); bigMoveTransport();
-  $('#big-e').textContent = pvAllAlone()
-    ? `The source is ${(+PV.srcBpp).toFixed(3)} BPP — every tier is at or above it, so a run would leave this file alone and these panels cannot differ from it`
-    : 'Drag a panel to pan · scrub to compare a moment · every panel is the same 1:1 crop';
+  $('#big-e').textContent = 'Drag a panel to pan · scrub to compare a moment · every panel is the same 1:1 crop';
   $('#big-mode').textContent='Compare two side by side';
   $('#big-sheet').classList.add('on');
   goFullscreen();
@@ -8187,7 +8198,18 @@ $('#pv-enc').querySelectorAll('button').forEach(b=>{
 function pvSetSeg(id, attr, val){
   document.querySelectorAll(`#${id} button`).forEach(x=>x.classList.toggle('on', x.dataset[attr]===val));
 }
+// Ask the engine to re-judge the panels against the current answers (saving bar,
+// audio policy, size cap) — sizes and tags are its numbers, never recomputed here.
+function pvVerdicts(){
+  const api = window.pywebview && window.pywebview.api;
+  if(!(api && api.preview_verdicts)) return;
+  Promise.resolve(api.preview_verdicts(Object.assign({adv: window.ADV||{}}, answers))).then(r=>{
+    Object.entries((r && r.panels) || {}).forEach(([i,v])=>{ if(PV.meta[i]) Object.assign(PV.meta[i], v); });
+    pvRenderMeta();
+  }).catch(()=>{});
+}
 function pvFollowRun(){
+  pvVerdicts();
   let changed=false;
   const hw=window.__vtcHW;
   if(!PV.codecPicked && answers.codec!==undefined){
@@ -8213,40 +8235,11 @@ function pvFollowNote(){
     : (PV.codecPicked||PV.encPicked) ? `${cn} · ${en} · your choice, not the run's` : '';
   el.hidden = !el.textContent;
 }
-// The note above the panels. It says when the panels CANNOT show a difference: a
-// tier at or above the source's own density is one the run would leave alone, so
-// its panel is the source again — not a sign the encoder is broken.
-function pvAllAlone(){
-  const tiers=Object.entries(PV.meta).filter(([i,m])=>i!=='0' && m.bpp && !m.error);
-  return !!PV.srcBpp && tiers.length>0 && tiers.every(([i,m])=>pvLeftAlone(m.bpp));
-}
+// The note above the panels.
 function pvNote(){
   const n=$('#prev-note'); if(!n) return;
-  const tiers=Object.entries(PV.meta).filter(([i,m])=>i!=='0' && m.bpp && !m.error);
-  const left=tiers.filter(([i,m])=>pvLeftAlone(m.bpp));
-  if(pvAllAlone()){
-    const low=Math.min(...tiers.map(([i,m])=>m.bpp));
-    n.innerHTML=`<b>These previews cannot show a difference.</b> The source is ${(+PV.srcBpp).toFixed(3)} BPP and the lowest tier is ${low.toFixed(3)} BPP, so every tier is at or above it and a run would leave this file alone. Select a larger or less compressed file to judge the tiers.`;
-    n.classList.add('warn'); return;
-  }
   n.classList.remove('warn');
-  n.textContent = left.length
-    ? `Tiers marked “left alone” are at or near the source's own density (${(+PV.srcBpp).toFixed(3)} BPP): a run would not re-encode this file at them. · Drag a panel to pan · scrub to move both together.`
-    : 'Source against the tier the run is set to · Compare all quality tiers for every tier and a side-by-side wipe · drag a panel to pan · scrub to move both together.';
-}
-// Would the run leave the source alone at a tier of this density? The same two gates
-// the engine applies (pipeline.decide): the source must be more than the re-encode
-// tolerance over the target, and the target must clear the saving bar.
-function pvLeftAlone(bpp){
-  if(!PV.srcBpp || !bpp) return false;
-  const tol = 1 + ((window.ADV && +ADV.tol>=0 && ADV.tol!=='') ? +ADV.tol : 10)/100;
-  const sav = pvSavingBar();
-  return !(PV.srcBpp > bpp*tol && bpp <= PV.srcBpp*(1-sav));
-}
-function pvSavingBar(){
-  const i=answers.saving;
-  if(i===3){ const n=parseInt(window.ADV&&ADV.savingCustom,10); return (isFinite(n)&&n>0) ? Math.min(90,Math.max(1,n))/100 : 0.25; }
-  return [0.15,0.25,0.40][i] ?? 0.25;
+  n.textContent = 'Source against the tier the run is set to · Compare all quality tiers for every tier and a side-by-side wipe · drag a panel to pan · scrub to move both together.';
 }
 // Two <video> elements told to play at the same moment do not stay together:
 // each has its own clock and its own decoder, so they separate by a frame, then

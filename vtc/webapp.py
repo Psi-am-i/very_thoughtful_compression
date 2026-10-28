@@ -1287,6 +1287,8 @@ class Api:
         # the probe pass has measured them all (big files are the ones a run shrinks
         # most, and a first-in-the-walk file is often a tiny extra).
         self._auto_sample: Path | None = None
+        self._preview_answers: dict = {}      # the walkthrough's answers, for panel verdicts
+        self._pv_ctx = None                   # (src, info, size, codec, hw) of the panels shown
         self._sample: Path | None = None       # explicitly chosen preview sample
         self._last_config: RunConfig | None = None   # last run's config (for retry)
         self._last_failed: list[Path] = []           # files that ERRORed last run
@@ -1684,6 +1686,8 @@ class Api:
                 return                              # a newer request superseded us
 
             sinfo = probe(sample, FFPROBE)
+            src_size = first.stat().st_size
+            self._pv_ctx = (src, info, src_size, codec, hw)
             # Hardware only when asked for AND present: software is the fallback either way.
             hw = (encode.select_hw_encoder(RunConfig(src=src, out_codec=codec, ffmpeg=FFMPEG))
                   if self._preview_encoder != "sw" else None)
@@ -1693,7 +1697,7 @@ class Api:
                         "fps": sinfo.fps or info.fps or 0,
                         # the WHOLE source file: its size, duration, and real density —
                         # so the panels can show full-file estimates, not 5s-clip sizes
-                        "srcSize": first.stat().st_size,
+                        "srcSize": src_size,
                         "srcBpp": (round(info.effective_bps / (info.pixels * info.fps), 4)
                                    if info.pixels and info.fps else 0),
                         "dur": dur, "seg": seglen,
@@ -1731,15 +1735,21 @@ class Api:
                     _dims = capped_dims(sinfo.display_width, sinfo.display_height,
                                         cfg2.max_short_edge)
                     tgt_pixels = (_dims[0] * _dims[1]) if _dims else sinfo.pixels
-                    tgt = target_kbps(tier, tgt_pixels, sinfo.fps, codec,
-                                      floor_kbps=cfg2.bitrate_floor_kbps,
-                                      bpp=cfg2.bpp_for(tier), hevc=cfg2.hevc_factors(),
-                                      av1=cfg2.av1_factors())
+                    # The run's own target for this whole file (pipeline.file_target_kbps,
+                    # the one calculation decide() uses), clamped as an encode is.
+                    tgt = pipeline.file_target_kbps(cfg2, info, clamp=True)
                     # The tier's TARGET density for this file — compare against source
                     # BPP. Derived from the TUNED target above, so a retuned tier's
                     # panel reports the density it was actually encoded at.
-                    bpp = (tgt * 1000.0 / (tgt_pixels * sinfo.fps)
-                           if tgt_pixels and sinfo.fps else 0.0)
+                    bpp = (tgt * 1000.0 / (tgt_pixels * info.fps)
+                           if tgt_pixels and info.fps else 0.0)
+                    # What a run does with this file at this tier, and the whole-file
+                    # size the engine predicts for it — the numbers the Confirm estimate
+                    # and the run use. The 5 s clip is for looking at: scaled up, it
+                    # inherits whatever those seconds happen to be (Splash, 28 Oct: a
+                    # dark 5.4 Mbps stretch of an 8.4 Mbps film made every tier look
+                    # like a saving). Uncapped, so a tier larger than the source shows.
+                    panel_extra = self._pv_verdict(src, info, src_size, tier, codec, hw)
                     # Already encoded this exact clip? Reuse it — no second encode.
                     if out.exists() and out.stat().st_size > 0:
                         log.info("preview %s: cache hit", key)
@@ -1768,7 +1778,7 @@ class Api:
                 size = out.stat().st_size
                 self._emit("__vtcPreviewPanel",
                            {"i": idx, "key": key, "label": label, "codec": panel_codec, "bytes": size,
-                            "bpp": round(bpp, 3),
+                            "bpp": round(bpp, 3), **(panel_extra if tier is not None else {}),
                             "url": f"http://127.0.0.1:{port}/{out.name}?v={size}"})
             self._emit("__vtcPreviewDone", "")
             log.info("previews: done (codec=%s)", codec.value)
@@ -2319,6 +2329,43 @@ class Api:
                                else "Explorer" if os.name == "nt" else "Files")
         log.info("hw_capabilities: %s", rep)
         return rep
+
+    def _pv_verdict(self, src: Path, info, src_size: int, tier, codec, hw) -> dict:
+        """One tier's verdict on the preview's source FILE, from the run's own code:
+        the whole-file size predict_output_bytes gives (uncapped, so a tier larger
+        than the source shows), whether decide() would re-encode it, and whether the
+        target is at or above the source's density. Built from the walkthrough's
+        answers (saving bar, audio policy, size cap), so a panel never disagrees with
+        the Confirm estimate or the run."""
+        # Unanswered questions take the walkthrough's defaults; the panel's codec,
+        # tier and encoder are set below from what the panel actually encoded.
+        a = {"codec": 1, "quality": 2, "dest": 0, "saving": 1, "encoder": 0,
+             **{k: v for k, v in (self._preview_answers or {}).items() if v is not None},
+             "adv": self._adv or {}}
+        try:
+            cfg = build_config(src, a)
+        except (ValueError, KeyError, IndexError) as e:
+            log.warning("preview verdict: answers unusable (%s); using defaults", e)
+            cfg = RunConfig(src=src, ffmpeg=FFMPEG)
+            _apply_advanced(cfg, self._adv)
+        cfg = pipeline.with_hardware(replace(cfg, tier=tier, out_codec=codec), hw)
+        target = pipeline.file_target_kbps(cfg, info)
+        mode, _skip, _t = pipeline.decide(cfg, info)
+        return {"fullBytes": pipeline.predict_output_bytes(cfg, info, src_size, Mode.SHRINK,
+                                                           target, cap=False),
+                "runs": mode in (Mode.SHRINK, Mode.TRANSCODE),
+                "aboveSource": target * 1000 >= info.effective_bps}
+
+    def preview_verdicts(self, answers: dict | None = None):
+        """Re-judge the current preview panels against the walkthrough's answers,
+        without re-encoding anything. Returns {"panels": {index: verdict}}."""
+        self._preview_answers = dict(answers or {})
+        ctx = getattr(self, "_pv_ctx", None)
+        if not ctx or ctx[0] != self._src:
+            return {"panels": {}}
+        src, info, src_size, codec, hw = ctx
+        return {"panels": {i: self._pv_verdict(src, info, src_size, tier, codec, hw)
+                           for i, (_k, _l, tier) in enumerate(_PREVIEW_PANELS) if tier is not None}}
 
     def regenerate_previews(self, codec: str = "h265", start=None, encoder=None):
         """Re-run the sample encodes for the current source, at the chosen codec and

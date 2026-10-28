@@ -82,3 +82,21 @@ def test_a_sample_the_user_picked_is_never_moved(monkeypatch, tmp_path):
     monkeypatch.setattr(webapp.threading, "Thread", lambda **k: (_ for _ in ()).throw(AssertionError))
     api._warm_probes(tmp_path)
     assert api._auto_sample is None
+
+
+def test_panel_verdicts_use_the_walkthrough_saving_bar(tmp_path):
+    """A panel's tag is the run's own decision, so it must use the saving bar the
+    user picked, not the default 25%. Good on a 1080p24 H.264 source at 8 Mbps:
+    the hardware H.264 target saves ~20% of the video, which clears a 15% bar and
+    not a 40% one."""
+    from vtc.model import OutCodec, Tier
+    info = _info(tmp_path, "a.mp4", 7 * GB, "h264", 8)
+    api = webapp.Api()
+    api._adv = {}
+    api._src = tmp_path
+    api._pv_ctx = (tmp_path, info, 7 * GB, OutCodec.H264, None)
+    lo = api.preview_verdicts({"saving": 0})["panels"]
+    hi = api.preview_verdicts({"saving": 2})["panels"]
+    assert set(lo) == {1, 2, 3, 4, 5}
+    assert any(lo[i]["runs"] != hi[i]["runs"] for i in lo), (lo, hi)
+    assert all(v["fullBytes"] > 0 for v in lo.values())

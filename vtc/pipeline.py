@@ -192,6 +192,25 @@ def output_path(config: RunConfig, src_file: Path, ext: str = ".mp4") -> Path:
 
 
 # ── Decision ──────────────────────────────────────────────────────────────────
+def file_target_kbps(config: RunConfig, info: MediaInfo, clamp: bool = False) -> int:
+    """The tier's video target for this whole file — THE one calculation.
+
+    decide(), the estimate and the preview panels all price a file through here, so
+    a panel can never show a target the run would not use. Output frame after any
+    size cap; `clamp` holds it at or under the source's own bitrate, as an encode
+    does (the unclamped figure is what the convergence gate compares against).
+    """
+    scaled = capped_dims(info.display_width, info.display_height, config.max_short_edge)
+    out_pixels = (scaled[0] * scaled[1]) if scaled else info.pixels
+    return target_kbps(
+        config.tier, out_pixels, info.fps, config.out_codec,
+        src_kbps=info.effective_bps / 1000.0 if clamp else None,
+        floor_kbps=config.bitrate_floor_kbps,
+        bpp=config.bpp_for(),
+        hevc=config.hevc_factors(info.path), av1=config.av1_factors(),
+    )
+
+
 def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | None, int]:
     """Return (mode, skip_outcome, encode_target_kbps). Exactly one of mode/outcome is set."""
     category = classify_codec(info.vcodec)
@@ -222,17 +241,8 @@ def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | N
     # portrait clip is capped by what a viewer sees as its height, not by whichever
     # axis the file happens to be stored along. The pixel COUNT is the same either
     # way round, so the target arithmetic below is unaffected by rotation itself.
-    scaled = capped_dims(info.display_width, info.display_height, config.max_short_edge)
-    out_pixels = (scaled[0] * scaled[1]) if scaled else info.pixels
-
     def tgt(clamp: bool) -> int:
-        return target_kbps(
-            config.tier, out_pixels, info.fps, config.out_codec,
-            src_kbps=src_kbps if clamp else None,
-            floor_kbps=config.bitrate_floor_kbps,
-            bpp=config.bpp_for(),
-            hevc=config.hevc_factors(info.path), av1=config.av1_factors(),
-        )
+        return file_target_kbps(config, info, clamp)
 
     if category is CodecCategory.H264:
         decision_target = tgt(clamp=False)
@@ -306,8 +316,9 @@ def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | N
             # never floored back up: the floor exists to stop a target becoming
             # garbage, and applying it here could hand a small legacy file MORE
             # bitrate than the source it came from.
+            scaled = capped_dims(info.display_width, info.display_height, config.max_short_edge)
             if scaled and info.pixels > 0:
-                t = max(1, int(t * out_pixels / info.pixels))
+                t = max(1, int(t * scaled[0] * scaled[1] / info.pixels))
             return (Mode.TRANSCODE, None, t)
         return (None, Outcome.SKIP_INCOMPATIBLE, 0)
 
@@ -396,7 +407,7 @@ def _place(config: RunConfig, src_file: Path, out: Path, tmp: Path,
 
 # ── Dry-run planning (decide without encoding) ────────────────────────────────
 def predict_output_bytes(config: RunConfig, info: MediaInfo, size: int,
-                         mode: Mode | None, target_kbps_: int) -> int:
+                         mode: Mode | None, target_kbps_: int, cap: bool = True) -> int:
     """Predicted output size in bytes for a file that has already been decided.
 
     The obvious model — scale the whole file by target/source bitrate — is wrong,
@@ -423,15 +434,23 @@ def predict_output_bytes(config: RunConfig, info: MediaInfo, size: int,
     video_out = target_kbps_ * 1000.0 / 8.0 * dur
     if info.bit_rate:                     # per-stream video bitrate known
         other = max(0.0, size - info.bit_rate / 8.0 * dur)
+    elif info.audio_bps:
+        # MKV rarely tags a per-stream video bitrate, but effective_bps is the
+        # container rate less the measured audio, so the split still holds.
+        # (Splash: DTS is 15% of the file; the ratio model scaled it as video.)
+        other = max(0.0, size - src_kbps * 1000.0 / 8.0 * dur)
     else:                                 # cannot split the file: old model
-        return int(min(size, size * min(1.0, target_kbps_ / src_kbps)))
+        out = size * target_kbps_ / src_kbps
+        return int(min(size, out) if cap else out)
     # A forced audio codec re-prices the audio; passthrough (and lossless FLAC,
     # whose size we cannot usefully predict) keeps whatever is there today.
     if config.audio_policy in (AudioPolicy.AAC, AudioPolicy.AC3) and info.audio:
         per = (config.audio_bitrate_multichannel if info.max_audio_channels > 2
                else config.audio_bitrate_stereo)
         other = per * 1000.0 / 8.0 * dur * len(info.audio)
-    return int(min(float(size), video_out + other))
+    # `cap`: a run never keeps an output larger than its source, so the estimate
+    # caps there; the previews pass False to show a tier that would be larger.
+    return int(min(float(size), video_out + other) if cap else video_out + other)
 
 
 @dataclass
