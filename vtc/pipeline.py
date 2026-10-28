@@ -718,12 +718,18 @@ def _whole_file_worth(config: RunConfig, info: MediaInfo, target: int) -> bool:
     """
     if not config.hardware or config.forces_software(info.path):
         return True
-    dur = info.duration or 0.0
-    size = info.container_bit_rate / 8.0 * dur
-    if size <= 0 or not info.bit_rate:
+    # The real file size (what the post-encode gate compares), and the same split
+    # of video from audio/subtitles that predict_output_bytes makes. Until 28 Oct
+    # this sized the file as container bitrate × duration and allowed every file
+    # with no per-stream video bitrate, i.e. nearly every MKV, so the DTS films it
+    # exists for still got through when they were MKVs.
+    try:
+        size = info.path.stat().st_size
+    except OSError:
+        size = int(info.container_bit_rate / 8.0 * (info.duration or 0.0))
+    if size <= 0 or not (info.bit_rate or info.audio_bps):
         return True                          # cannot split video from the rest: allow
-    pred = predict_output_bytes(config, info, int(size), Mode.SHRINK,
-                                int(target * HW_LANDING))
+    pred = predict_output_bytes(config, info, size, Mode.SHRINK, int(target * HW_LANDING))
     return pred < size * config.min_saving_ratio
 
 

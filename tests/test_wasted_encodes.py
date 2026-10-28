@@ -49,6 +49,16 @@ def test_hardware_skips_a_file_whose_audio_sinks_the_saving():
     assert mode is None and outcome is Outcome.SKIP_MIN_SAVING, (mode, outcome)
 
 
+def test_the_same_film_as_an_mkv_is_gated_too():
+    """MKV rarely tags a per-stream video bitrate. The gate used to allow every such
+    file, so the DTS films it exists for got through whenever they were MKVs (28 Oct).
+    Same numbers as Saving Mr. Banks, with only the container's figure and the audio."""
+    info = replace(_saving_mr_banks(Path("/lib/Saving Mr. Banks.mkv")), bit_rate=0)
+    hw = pipeline.with_hardware(_cfg(remux_to_mp4=False), "h264_videotoolbox")
+    mode, outcome, _ = pipeline.decide(hw, info)
+    assert mode is None and outcome is Outcome.SKIP_MIN_SAVING, (mode, outcome)
+
+
 def test_hardware_still_encodes_when_the_whole_file_clears_the_bar():
     info = replace(_saving_mr_banks(), bit_rate=12_000_000, container_bit_rate=12_200_000,
                    audio_bps=200_000)
