@@ -1835,10 +1835,9 @@ class Api:
     def _reencodable(cfg: RunConfig, info) -> bool:
         """Would a run shrink or transcode this file (not remux it, not leave it)?"""
         try:
-            mode, _skip, _tgt = pipeline.decide(cfg, info)
+            return pipeline.plan_file(cfg, info, trials=pipeline.Ledger(cfg)).encodes
         except Exception:                                   # noqa: BLE001
             return False
-        return mode in (Mode.SHRINK, Mode.TRANSCODE)
 
     def _preview_largest(self, src: Path, probes: list, sample_cfg: RunConfig | None = None) -> None:
         """Once the folder is measured, move the previews to the largest file a run
@@ -1880,8 +1879,7 @@ class Api:
         """
         if not (config.reencode_modern and config.modern_max_files > 0):
             return config
-        rows = [pipeline.PlanRow(info.path, info, *pipeline.decide(config, info))
-                for info, _size in self._probes]
+        rows = pipeline.plan(config, self._probes, trials=pipeline.Ledger(config))
         return replace(config, modern_files=pipeline.pick_modern_shortlist(config, rows))
 
     def modern_review(self, answers: dict):
@@ -1905,7 +1903,7 @@ class Api:
         # someone to a night of encoding. Say "counting" until it is complete.
         if self._probed_for != self._src:
             return {"measured": False, "files": 0}
-        review = pipeline.modern_review(config, self._probes)
+        review = pipeline.modern_review(config, self._probes, trials=pipeline.Ledger(config))
         rate, rate_from = self._encode_rate(config)
         # `rate` is per stream, so N files running `jobs` at a time finish in
         # roughly a jobs-th of the summed per-file time.
@@ -2187,9 +2185,10 @@ class Api:
 
     def rate_for(self, config: RunConfig, software: bool = False) -> tuple[float, str]:
         """Output pixel-frames per second for one encode stream on this machine, on
-        the hardware or software path, and where the figure came from. THE rate every
-        time estimate uses (run clock, software picker, modern review): measured if
-        anything has been, else the built-in figure, labelled as such.
+        the hardware or software path, and where the figure came from: measured if
+        anything has been, else the built-in figure, labelled as such. The run clock
+        and the software picker use it; the modern review uses _encode_rate directly
+        because it quotes no hours at all until something has been measured.
 
         Convention: the rate is PER STREAM at config.jobs concurrency. A file's time
         is plan_file(...).work / rate; a batch's wall clock is the sum ÷ jobs.
@@ -2641,7 +2640,7 @@ class Api:
         if cfg is None or not failed:
             return {"error": "nothing to retry"}
         import dataclasses
-        soft = dataclasses.replace(cfg, encoder=Encoder.SOFTWARE)
+        soft = pipeline.resolve_encoder(dataclasses.replace(cfg, encoder=Encoder.SOFTWARE))
         _clear_stop_flags()
         log.info("retry_failed_software: %d file(s)", len(failed))
         threading.Thread(target=self._run_worker, args=(soft,), kwargs={"files": failed},
@@ -2746,6 +2745,10 @@ class Api:
         # encode. On a resumed run that is thousands of phantom encodes: the model
         # "completed" hundreds of predicted hours in seconds, which collapsed the
         # calibration below and with it the whole estimate.
+        # The modern shortlist first, as the estimate and the run apply it, so the
+        # clock's plan rows are the same rows (else every qualifying modern file
+        # counted as work under a budget).
+        config = self._with_modern_shortlist(config)
         run_ledger = pipeline.Ledger(config)
         # When the whole library has been probed, `probe_by_path` is the complete
         # set of real VIDEO files (probe() drops anything unprobeable or without a
@@ -2791,7 +2794,8 @@ class Api:
                 # Not knowable from this file — no geometry, or no length. Assume a
                 # typical episode at the reference frame, which is what the older
                 # model did for a length-less file anyway.
-                return (info.duration or 30 * 60) / enc_speed
+                return (info.duration or 30 * 60) / (
+                    SW_SPEED if config.forces_software(info.path) else enc_speed)
             if mode is Mode.REMUX:
                 size = size_by_path.get(info.path, 0)
                 return size / remux_bps if remux_bps > 0 and size > 0 else REMUX_S
@@ -2837,7 +2841,9 @@ class Api:
         log.info("queue: %d file(s) to process of %d scanned", len(work_files), len(files))
         work_by_path = {f: _work(f) for f in files}
         total_work = sum(work_by_path.values())
-        est_seconds = int(max(1, total_work))
+        # Per-stream seconds summed ÷ jobs = wall clock (the rate_for convention).
+        jobs_n = max(1, config.jobs)
+        est_seconds = int(max(1, total_work / jobs_n))
         if self.window:
             # The ordered file names let the progress list pin the current file and
             # show what's coming next. It used to ship only the first 2000 — so on a
@@ -2914,7 +2920,9 @@ class Api:
             # How a predicted encode-second has really cost so far. Clamped so one
             # freak file (a 4K feature among episodes) cannot produce a fantasy in
             # either direction; held at 1.0 until enough encoding is behind us.
-            corr = (s["heavy_real"] / s["heavy_pred"]) if s["heavy_pred"] > 30 else 1.0
+            # Real time is wall clock between finished files, so once calibrated corr
+            # absorbs parallel jobs; before that, start from the same ÷ jobs.
+            corr = (s["heavy_real"] / s["heavy_pred"]) if s["heavy_pred"] > 30 else 1.0 / jobs_n
             corr = max(0.2, min(5.0, corr))
             # Skips get a MEASURED flat cost, not a predicted one.
             rate = (s["light_real"] / s["light_done"]) if s["light_done"] > 20 else SKIP_S

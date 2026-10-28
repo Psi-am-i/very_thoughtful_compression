@@ -75,7 +75,7 @@ def _library():
 
 
 def test_estimate_picker_and_plan_agree_to_the_byte(hw, tmp_path):
-    lib = [(replace_path(i, tmp_path), size) for i, size in _library()]
+    lib = [(replace_path(i, tmp_path, size), size) for i, size in _library()]
     api = webapp.Api()
     api._adv = {}
     api._src = tmp_path
@@ -94,9 +94,16 @@ def test_estimate_picker_and_plan_agree_to_the_byte(hw, tmp_path):
     assert picks == {r.path.name: round(100 * r.saved / r.size) for r in enc}
 
 
-def replace_path(info, folder):
+def replace_path(info, folder, size=None):
+    """The film moved into `folder`, as a real sparse file of its size, so the
+    whole-file gate and plan_file stat a real file (review, 28 Oct: on paths that
+    did not exist the real-size path was never exercised)."""
     from dataclasses import replace
-    return replace(info, path=folder / info.path.name)
+    p = folder / info.path.name
+    if size:
+        with open(p, "wb") as f:
+            f.truncate(size)
+    return replace(info, path=p)
 
 
 def test_tier_labels_are_the_run_targets_at_the_reference_frame(hw):
@@ -133,14 +140,14 @@ _PRICING = [r"1920\s*\*\s*1080", r"0\.322", r"\*\s*\(?\s*\(?window\.ADV\s*&&\s*A
 def test_page_pricing_arithmetic_lives_only_in_mock_code():
     """Every number the page shows about a tier, a file or a time comes from the
     engine. The standalone mock (no engine) keeps a fallback; any such line must sit
-    within 30 lines below a comment naming the mock, so a new re-derivation in live
+    within 8 lines below a comment naming the mock, so a new re-derivation in live
     code fails here (28 Oct: one tier read three different Mbps figures)."""
     import re
     lines = HTML.read_text(encoding="utf-8").splitlines()
     bad = []
     for n, line in enumerate(lines):
         if any(re.search(p, line) for p in _PRICING):
-            window = "\n".join(lines[max(0, n - 30):n + 1]).lower()
+            window = "\n".join(lines[max(0, n - 8):n + 1]).lower()
             if "mock" not in window:
                 bad.append(f"{n + 1}: {line.strip()[:100]}")
     assert not bad, "pricing arithmetic outside mock code:\n" + "\n".join(bad)
@@ -151,3 +158,31 @@ def test_page_default_densities_are_the_engines():
     m = re.search(r"const BPP_DEFAULTS = \{([^}]*)\}", HTML.read_text(encoding="utf-8"))
     page = {k: float(v) for k, v in re.findall(r"(\w+):([\d.]+)", m.group(1))}
     assert page == {t.name: pytest.approx(t.bpp, abs=1e-4) for t in Tier}
+
+
+def test_a_file_with_no_duration_is_not_gated_out(hw, tmp_path):
+    """Review, 28 Oct: with the real file size, a probe with no duration made the
+    whole-file gate predict 'no saving' and the run skipped AND ledgered the file.
+    With no length nothing can be predicted, so the gate allows it, as before."""
+    from dataclasses import replace
+    info = replace(replace_path(_film("nolen.mkv", mbps=20.0), tmp_path, 1_500_000_000), duration=0.0)
+    cfg = _app("h265", 1)
+    assert cfg.hardware
+    assert pipeline._whole_file_worth(cfg, info, pipeline.file_target_kbps(cfg, info, True))
+
+
+def test_retry_in_software_runs_a_software_resolved_config(hw, monkeypatch):
+    api = webapp.Api()
+    api._last_config = _app("h265", 1)
+    api._last_failed = [LIB / "x.mkv"]
+    seen = {}
+
+    class _T:
+        def __init__(self, target=None, args=(), kwargs=None, daemon=None):
+            seen["cfg"] = args[0]
+        def start(self):
+            pass
+    monkeypatch.setattr(webapp.threading, "Thread", _T)
+    api.retry_failed_software()
+    assert seen["cfg"].encoder.value == "software" and not seen["cfg"].hardware
+    assert not seen["cfg"].hevc_hardware

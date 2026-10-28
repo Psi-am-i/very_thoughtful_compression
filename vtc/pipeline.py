@@ -549,7 +549,7 @@ def encode_seconds(config: RunConfig, info, rate: float) -> float:
     return (work / rate) if work > 0 and rate > 0 else 0.0
 
 
-def modern_review(config: RunConfig, probed, top_n: int = 200) -> dict:
+def modern_review(config: RunConfig, probed, top_n: int = 200, trials: "Ledger | None" = None) -> dict:
     """Every file that qualifies for a modern re-encode, worst first.
 
     This is what the app puts in front of the user before it commits them to a
@@ -569,7 +569,7 @@ def modern_review(config: RunConfig, probed, top_n: int = 200) -> dict:
             continue
         if classify_codec(info.vcodec) is not CodecCategory.MODERN:
             continue
-        r = plan_file(open_cfg, info, size)
+        r = plan_file(open_cfg, info, size, trials)
         if r.mode is not Mode.SHRINK or r.target_kbps <= 0 or r.saved <= 0:
             continue
         target, saved = r.target_kbps, r.saved
@@ -800,8 +800,8 @@ def _whole_file_worth(config: RunConfig, info: MediaInfo, target: int) -> bool:
         size = info.path.stat().st_size
     except OSError:
         size = int(info.container_bit_rate / 8.0 * (info.duration or 0.0))
-    if size <= 0 or not (info.bit_rate or info.audio_bps):
-        return True                          # cannot split video from the rest: allow
+    if size <= 0 or not (info.duration or 0) > 0 or not (info.bit_rate or info.audio_bps):
+        return True                          # no length, or cannot split video from the rest: allow
     pred = predict_output_bytes(config, info, size, Mode.SHRINK, int(target * HW_LANDING))
     return pred < size * config.min_saving_ratio
 

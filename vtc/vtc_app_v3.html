@@ -4805,6 +4805,7 @@ function drawEstimate(){
   // file, because this estimate has never had a per-file frame rate to work with:
   // measured over 149 shows, 89% sit at 23.98-25 where the factor is 1.00-0.97, so the
   // anchor is the honest assumption and the residual error is a couple of percent.
+  // Standalone mock only: in the app webapp.estimate() replaces this whole figure.
   const FPS_ASSUMED=25, FPS_ANCHOR=24, FPS_EXP=0.322;
   const fpsF=(FPS_ANCHOR*Math.pow(FPS_ASSUMED/FPS_ANCHOR,FPS_EXP))/FPS_ASSUMED;
   // a typical fat library source sits around 0.16 bpp — WEB-DL and Blu-ray rips
