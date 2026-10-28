@@ -28,6 +28,7 @@ from .ffprobe import MediaInfo, probe
 from .ledger import Ledger
 from .model import HW_LANDING, SW_LANDING, OutCodec, capped_dims, classify_codec, over_target, target_kbps
 from .model import CodecCategory
+from .audioplan import audio_plan
 from .result import EncodeResult, FileDetail, FileResult, Mode, Note, Outcome, ProgressCB
 
 log = logging.getLogger("vtc.pipeline")
@@ -576,6 +577,29 @@ def _place(config: RunConfig, src_file: Path, out: Path, tmp: Path,
 
 
 # ── Dry-run planning (decide without encoding) ────────────────────────────────
+def _audio_saved_bytes(config: RunConfig, info: MediaInfo, dur: float,
+                       other_bytes: float = 0.0) -> float:
+    """Bytes the audio plan removes from this file (negative when it adds a stereo
+    track). A converted track whose own bitrate was not measured is priced at its
+    share of the file's measured audio total, so a lossless track with no bitrate
+    tag still counts; with no measured audio at all, everything in the file that is
+    not video (`other_bytes`) is taken as the audio. FLAC output is not predictable
+    and counts as unchanged."""
+    if not info.audio or dur <= 0:
+        return 0.0
+    plan = audio_plan(config, info, to_mp4=encode.resolve_container(config, info) != Container.MKV)
+    known = sum(t.src_bps for t in plan.tracks if t.src_bps)
+    unknown = [t for t in plan.tracks if not t.src_bps]
+    total = info.audio_bps or (other_bytes * 8.0 / dur)
+    share = max(0.0, total - known) / len(unknown) if unknown else 0.0
+    saved = 0.0
+    for t in plan.tracks:
+        if t.action == "convert" and t.to_kbps:
+            saved += (t.src_bps or share) - t.to_kbps * 1000
+    saved -= plan.add_stereo_kbps * 1000
+    return saved / 8.0 * dur
+
+
 def predict_output_bytes(config: RunConfig, info: MediaInfo, size: int,
                          mode: Mode | None, target_kbps_: int, cap: bool = True,
                          landing: float | None = None) -> int:
@@ -617,12 +641,8 @@ def predict_output_bytes(config: RunConfig, info: MediaInfo, size: int,
     else:                                 # cannot split the file: old model
         out = size * target_kbps_ / src_kbps
         return int(min(size, out) if cap else out)
-    # A forced audio codec re-prices the audio; passthrough (and lossless FLAC,
-    # whose size we cannot usefully predict) keeps whatever is there today.
-    if config.audio_policy in (AudioPolicy.AAC, AudioPolicy.AC3) and info.audio:
-        per = (config.audio_bitrate_multichannel if info.max_audio_channels > 2
-               else config.audio_bitrate_stereo)
-        other = per * 1000.0 / 8.0 * dur * len(info.audio)
+    # The audio as the plan leaves it (audioplan — THE audio rule), not as it is today.
+    other = other - _audio_saved_bytes(config, info, dur, other)
     # `cap`: a run never keeps an output larger than its source, so the estimate
     # caps there; the previews pass False to show a tier that would be larger.
     return int(min(float(size), video_out + other) if cap else video_out + other)
