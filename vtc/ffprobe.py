@@ -35,6 +35,19 @@ class AudioTrack:
     codec: str
     channels: int = 2
     language: str = "und"
+    # The audio rule (pipeline.audio_plan) needs each track's own figures:
+    bit_rate: int = 0               # bps, measured (stream, or MKV statistics tags); 0 = unknown
+    profile: str = ""               # ffprobe profile, e.g. "DTS", "DTS-HD MA", "Dolby TrueHD + Dolby Atmos"
+    channel_layout: str = ""        # e.g. "5.1(side)", "stereo"
+    default: bool = False           # disposition.default
+
+    @property
+    def lossless(self) -> bool:
+        """TrueHD, FLAC, PCM, ALAC, or DTS-HD Master Audio (ffprobe calls it 'dts'
+        and says so in the profile). Plain DTS and DTS-HD HRA are lossy."""
+        c = (self.codec or "").lower()
+        return (c in ("truehd", "flac", "alac", "mlp") or c.startswith("pcm_")
+                or (c == "dts" and "MA" in (self.profile or "")))
 
 
 @dataclass
@@ -300,13 +313,18 @@ def probe(path: Path, ffprobe: str = "ffprobe") -> MediaInfo:
                 default=bool(disp.get("default")),
             ))
         elif kind == "audio":
-            info.audio_bps += _stream_bps(s, info.duration)
+            bps = _stream_bps(s, info.duration)
+            info.audio_bps += bps
             lang = (s.get("tags", {}) or {}).get("language", "und")
             info.audio.append(AudioTrack(
                 index=_to_int(s.get("index")),
                 codec=(s.get("codec_name") or "").lower(),
                 channels=_to_int(s.get("channels")) or 2,
                 language=lang,
+                bit_rate=bps,
+                profile=s.get("profile") or "",
+                channel_layout=s.get("channel_layout") or "",
+                default=bool((s.get("disposition") or {}).get("default")),
             ))
     info.bit_rate = _sane(info.bit_rate, info.container_bit_rate)
     info.audio_bps = _sane(info.audio_bps, info.container_bit_rate)
