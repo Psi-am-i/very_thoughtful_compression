@@ -203,7 +203,7 @@ def is_software(config: RunConfig, info: MediaInfo) -> bool:
     return not config.hardware or config.forces_software(info.path)
 
 
-def _landing(config: RunConfig, info: MediaInfo) -> float:
+def landing_of(config: RunConfig, info: MediaInfo) -> float:
     """Where the encode is assumed to land against its target, for the decision and
     the size prediction: SW_LANDING in software, 1.0 in hardware (which spends its
     target; the whole-file gate applies HW_LANDING itself)."""
@@ -263,7 +263,7 @@ def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | N
         return file_target_kbps(config, info, clamp)
 
     if category is CodecCategory.H264:
-        decision_target = tgt(clamp=False) * _landing(config, info)
+        decision_target = tgt(clamp=False) * landing_of(config, info)
         # Two gates, and a shrink has to clear BOTH:
         #   1. convergence — a file already at (or within tolerance of) its tier
         #      target is left alone, so re-runs don't keep shaving the same file.
@@ -308,7 +308,7 @@ def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | N
         # work — it cannot: vtc_lossy_generation is checked above and returns
         # SKIP_SECOND_GEN before we ever get here.
         if config.modern_eligible(info.vcodec):
-            decision_target = tgt(clamp=False) * _landing(config, info)
+            decision_target = tgt(clamp=False) * landing_of(config, info)
             worth = (over_target(src_kbps, decision_target, config.modern_over_tolerance)
                      and decision_target <= src_kbps * config.min_saving_ratio
                      and _whole_file_worth(config, info, tgt(clamp=True)))
@@ -559,7 +559,7 @@ def predict_output_bytes(config: RunConfig, info: MediaInfo, size: int,
     # A shrink lands where its encoder does: at the target in hardware, under it in
     # software (SW_LANDING). `landing=1.0` asks for the ceiling (space_needed).
     if landing is None:
-        landing = _landing(config, info) if mode is Mode.SHRINK else 1.0
+        landing = landing_of(config, info) if mode is Mode.SHRINK else 1.0
     video_out = target_kbps_ * landing * 1000.0 / 8.0 * dur
     if info.bit_rate:                     # per-stream video bitrate known
         other = max(0.0, size - info.bit_rate / 8.0 * dur)
