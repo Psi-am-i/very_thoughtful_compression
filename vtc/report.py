@@ -28,6 +28,7 @@ _SUMMARY_ROWS: list[tuple[str, Outcome]] = [
     ("queued: bloated, outside this run's budget", Outcome.DEFER_MODERN),
     ("left as-is: output already existed", Outcome.SKIP_EXISTING),
     ("left as-is: saving too small", Outcome.SKIP_MIN_SAVING),
+    ("your call: software result kept beside the original (' - [VTC review]')", Outcome.REVIEW),
     ("left as-is: incompatible codec", Outcome.SKIP_INCOMPATIBLE),
     ("left as-is: unsupported codec", Outcome.SKIP_CODEC),
     ("skipped: already done (resume)", Outcome.RESUME),

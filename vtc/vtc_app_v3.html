@@ -1427,6 +1427,11 @@ body{
    warning catches the eye first and the marker never nudges the layout (present as
    blank space on clean rows). The status badge on the right stays a constant size. */
 .r-mark{display:inline-block;width:12px;color:var(--accent);font-weight:700;text-align:left}
+.r-rev{display:inline-flex;gap:6px;margin-left:8px;flex:0 0 auto}
+.r-rbtn{font-family:'IBM Plex Mono',monospace;font-size:10.5px;padding:3px 8px;border:1px solid var(--rule);
+  border-radius:var(--r);background:var(--paper-hi);color:var(--ink);cursor:pointer;white-space:nowrap}
+.r-rbtn:hover{border-color:var(--accent);color:var(--accent)}
+.r-rbtn:disabled{opacity:.5;cursor:default}
 .r-row.problem .r-f{color:var(--ink)}
 .r-row.revealable{cursor:pointer;border-radius:2px}
 .r-row.revealable:hover{background:rgba(38,36,31,.05)}
@@ -7176,7 +7181,8 @@ function drawReport(){
         // A problem (error/warn) gets an orange marker at the START of the name, where
         // the eye lands first; clean rows keep the same gutter blank so nothing shifts.
         const mark = r.problem ? '<span class="r-mark" title="needs a look">*</span>' : '<span class="r-mark"></span>';
-        const label = r.t==='ok'?'done':r.t==='skip'?'left alone':r.sev==='err'?'error':r.sev==='warn'?'warn':'note';
+        const label = (r.review && !r.reviewed) ? 'your call'
+          : r.t==='ok'?'done':r.t==='skip'?'left alone':r.sev==='err'?'error':r.sev==='warn'?'warn':'note';
         // Clicking a row reveals the file in Finder/Explorer (real app only) so the user
         // can check a flagged file with their own eyes — say so in the tooltip.
         const canReveal = !!(window.__vtcReveal && r.path);
@@ -7201,6 +7207,12 @@ function drawReport(){
         const canTrash = !!(rTab==='fail' && window.__vtcTrash && r.path && !r.noTrash);
         const tbtn = canTrash
           ? `<button class="r-tbtn" data-path="${esc(r.path)}" title="Move this file somewhere recoverable">Trash</button>`
+          : (r.review && !r.reviewed && window.__vtcReview)
+          // A software result kept beside its original (Simon, 28 Oct): the user
+          // decides. Keep new places it as the run's destination says; Keep original
+          // deletes it.
+          ? `<span class="r-rev"><button class="r-rbtn" data-path="${esc(r.path)}" data-keep="new" title="Use the smaller file; the original is archived or deleted as your destination says">Keep new</button>`
+            + `<button class="r-rbtn" data-path="${esc(r.path)}" data-keep="original" title="Delete the kept result; the original stays as it is">Keep original</button></span>`
           : '';
         return `<div class="r-row${r.problem?' problem':''}${canReveal?' revealable':''}" title="${rowTitle}"${(canReveal||canTrash)?` data-path="${esc(r.path)}"`:''}><span class="r-main"><span class="r-f">${mark}${r.f}</span>${desc}</span>
         <span class="r-d" title="${esc(r.d)}">${r.d}</span><span class="r-t ${r.t} ${r.sev||''}">${label}</span>${tbtn}</div>`;
@@ -7214,6 +7226,27 @@ function drawReport(){
       row.onclick=()=>{ const p=row.dataset.path; if(p) window.__vtcReveal(p); };
     });
   }
+  // Keep new / Keep original for a kept software result.
+  $('#r-list').querySelectorAll('.r-rbtn').forEach(btn=>{
+    btn.onclick=(ev)=>{
+      ev.stopPropagation();
+      const path=btn.dataset.path, keep=btn.dataset.keep;
+      btn.parentNode.querySelectorAll('button').forEach(b=>b.disabled=true);
+      Promise.resolve(window.__vtcReview(path, keep)).then(res=>{
+        const row=RUN.rows.find(x=>x.path===path && x.review);
+        if(!row) return;
+        if(res && res.ok){
+          row.reviewed=true; row.problem=false; row.sev='';
+          if(keep==='new'){ row.t='ok'; row.d='kept the new file'; RUN.done++; }
+          else { row.t='skip'; row.d='kept the original'; RUN.skip++; }
+          RUN.fail=Math.max(0, RUN.fail-1);
+        } else {
+          row.trashErr = (res && res.error) || 'that did not work';
+        }
+        drawReport();
+      }).catch(e=>{ const row=RUN.rows.find(x=>x.path===path); if(row) row.trashErr=String(e); drawReport(); });
+    };
+  });
   // Per-row trash: first click arms just that button, second click moves the file.
   // stopPropagation so it doesn't also trigger the row's reveal.
   $('#r-list').querySelectorAll('.r-tbtn').forEach(btn=>{
@@ -7388,7 +7421,7 @@ $('#r-log').onclick=()=>{
   const lines=[`Very Thoughtful Compression — ${R.utility?'utilities':'run'} report`,`Source: ${R_SRC}`,
     ...head,'',
     ...R.rows.map(r=>{
-      const tag = r.t==='ok' ? 'DONE' : r.t==='skip' ? 'SKIP'
+      const tag = (r.review && !r.reviewed) ? 'REVIEW' : r.t==='ok' ? 'DONE' : r.t==='skip' ? 'SKIP'
                 : r.sev==='err' ? 'ERROR' : r.sev==='warn' ? 'WARN' : 'NOTE';
       // every file's structured "what happened" caption goes in the log, so nothing
       // has to be dug for — the report row's "*" just points here.

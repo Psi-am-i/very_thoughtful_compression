@@ -806,7 +806,8 @@ _BRIDGE_JS = r"""
     try { pgStart(0, 0); } catch(e){}
     try { api.retry_failed_software(); } catch(e){}
   };
-  window.__vtcReveal = (p)=> { try { api.reveal_in_finder(p); } catch(e){} };   // show a file in Finder/Explorer
+  window.__vtcReveal = (p)=> { try { api.reveal_in_finder(p); } catch(e){} };
+  window.__vtcReview = (p, keep)=> api.review_decide(p, keep);   // Keep new / Keep original   // show a file in Finder/Explorer
   window.__vtcTrash = (paths)=> { try { return Promise.resolve(api.move_to_trash(paths)); } catch(e){ return Promise.resolve({results:[],trashed:0,no_trash:0,failed:0}); } };
   window.__vtcDeleteForever = (paths)=> { try { return Promise.resolve(api.delete_permanently(paths)); } catch(e){ return Promise.resolve({deleted:0,failed:[]}); } };
   // Two-phase save: ask for the path FIRST (nothing but a filename crosses the
@@ -2099,6 +2100,25 @@ class Api:
             pass
         return {"ok": True}
 
+    def review_decide(self, path: str, keep: str):
+        """Keep new / Keep original for one software result kept for review.
+        Uses the last run's settings (destination, archive folder) so Keep new
+        places the file exactly as that run would have."""
+        cfg = getattr(self, "_last_config", None) or (
+            RunConfig(src=self._src, source_action=SourceAction.ARCHIVE) if self._src else None)
+        if cfg is None:
+            return {"error": "no folder"}
+        entry = next((e for e in pipeline.review_pending(cfg) if e.get("src") == str(path)), None)
+        if entry is None:
+            return {"error": "that kept result is no longer there"}
+        try:
+            notes = pipeline.review_decide(cfg, entry, keep_new=(keep == "new"))
+        except (OSError, netmove.Aborted) as e:
+            log.warning("review %s for %s failed: %s", keep, path, e)
+            return {"error": str(e)[:200]}
+        log.info("review: kept %s for %s", keep, Path(path).name)
+        return {"ok": True, "keep": keep, "notes": [n.message for n in notes]}
+
     def stop_utility(self):
         self._util_stop = True
         return {"stopped": True}
@@ -3099,6 +3119,8 @@ def _classify(r) -> tuple[str, str]:
     the list, which is why 'Needs a look · 1' sat above a dozen WARN rows)."""
     if r.outcome is Outcome.ERROR:
         return "fail", "err"
+    if r.outcome is Outcome.REVIEW:
+        return "fail", "note"                # the user's call: Needs a look
     base = "ok" if r.outcome in _OK else "skip"
     if r.notes:
         if any(n.level == "WARN" for n in r.notes):
@@ -3122,13 +3144,22 @@ def _row(r) -> dict:
         d = msg if len(msg) <= _ERR_MAX else msg[:_ERR_MAX].rstrip() + "… (see log)"
     elif r.outcome is Outcome.SKIP_CODEC and sev == "warn":
         d = "couldn't read file"                       # the probe-failed case (likely broken)
+    elif r.outcome is Outcome.REVIEW:
+        pct = round((1 - r.out_bytes / r.src_bytes) * 100) if r.src_bytes else 0
+        d = f"your call · {pct}% smaller"
     else:
         d = _SKIP_LABEL.get(r.outcome, r.outcome.value.replace("skip-", "").replace("-", " "))
     # the structured "what happened" record drives the report detail + the log line.
-    detail = r.detail.caption() if r.detail else (note_msg if sev in ("warn", "err") else "")
-    return {"name": r.path.name, "path": str(r.path), "t": t, "d": d, "sev": sev,
-            "detail": detail, "problem": t == "fail",
-            "sbytes": r.src_bytes, "obytes": r.out_bytes}
+    detail = r.detail.caption() if r.detail else (
+        note_msg if sev in ("warn", "err") or r.outcome is Outcome.REVIEW else "")
+    row = {"name": r.path.name, "path": str(r.path), "t": t, "d": d, "sev": sev,
+           "detail": detail, "problem": t == "fail",
+           "sbytes": r.src_bytes, "obytes": r.out_bytes}
+    if r.outcome is Outcome.REVIEW:
+        # Decided with Keep new / Keep original only. Never offered to the report's
+        # Trash: that acts on r.path, which here is the ORIGINAL.
+        row.update(review=True, noTrash=True)
+    return row
 
 
 def _summary(results: list) -> dict:

@@ -65,5 +65,22 @@ setTimeout(async ()=>{
                                              need_max:5*GB, need_name:'x.mp4'})), true);
   ck('no measurement, no line', sp(null), '');
 
+  // ── Report: a software result kept for review (Simon, 28 Oct)
+  w.eval(`RUN={rows:[{f:'Splash.mkv', path:'/M/Splash.mkv', t:'fail', sev:'note', problem:true,
+      review:true, noTrash:true, d:'your call · 20% smaller', detail:'kept beside the original'},
+    {f:'Other.mkv', path:'/M/Other.mkv', t:'ok', d:'5 → 3 GB'}], done:1, skip:0, fail:1, tb:0, mins:1}; rTab='fail';`);
+  let asked=null; w.__vtcReview=(p,k)=>{ asked=[p,k]; return Promise.resolve({ok:true, keep:k}); };
+  w.__vtcTrash=()=>{};
+  w.eval('drawReport()');
+  const rl = () => w.document.querySelector('#r-list');
+  ck('a kept result offers Keep new and Keep original',
+     [...rl().querySelectorAll('.r-rbtn')].map(b=>b.textContent), ['Keep new','Keep original']);
+  ck('...and never the Trash button (it would bin the original)', rl().querySelectorAll('.r-tbtn').length, 0);
+  ck('...labelled your call', /your call/.test(rl().textContent), true);
+  rl().querySelector('.r-rbtn[data-keep="new"]').click();
+  await new Promise(r=>setTimeout(r,30));
+  ck('Keep new asks the engine for that file', asked, ['/M/Splash.mkv','new']);
+  ck('...and the row moves to Success', [w.eval('RUN.done'), w.eval('RUN.fail')], [2,0]);
+
   process.stdout.write(JSON.stringify(out)); process.exit(0);
 }, 1200);
