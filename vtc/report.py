@@ -28,7 +28,7 @@ _SUMMARY_ROWS: list[tuple[str, Outcome]] = [
     ("queued: bloated, outside this run's budget", Outcome.DEFER_MODERN),
     ("left as-is: output already existed", Outcome.SKIP_EXISTING),
     ("left as-is: saving too small", Outcome.SKIP_MIN_SAVING),
-    ("your call: software result kept beside the original (' - [VTC review]')", Outcome.REVIEW),
+    ("your call: smaller software copy in an 'encode review' folder", Outcome.REVIEW),
     ("left as-is: incompatible codec", Outcome.SKIP_INCOMPATIBLE),
     ("left as-is: unsupported codec", Outcome.SKIP_CODEC),
     ("skipped: already done (resume)", Outcome.RESUME),
@@ -130,11 +130,24 @@ def problem_report(results: list[FileResult]) -> str | None:
     return "\n".join(lines)
 
 
+def review_note(results: list[FileResult]) -> str | None:
+    """When a job kept software copies for review, say where everything is."""
+    n = sum(1 for r in results if r.outcome is Outcome.REVIEW)
+    if not n:
+        return None
+    return (f"{n} smaller cop{'y' if n == 1 else 'ies'} to review. Some software encodes came out "
+            "smaller than the original, but not quite at your saving target. They took a long "
+            "time, so they were kept: every original is still in its usual place, and its "
+            "smaller copy is in an \"encode review\" folder beside it. You may wish to keep them; "
+            "replace or discard each one as you wish (the folder's README.txt says how).")
+
+
 def render(results: list[FileResult]) -> str:
     """Join the summary, savings, and problem blocks (skipping None) with blanks."""
     blocks = [
         run_summary(results),
         space_savings(results),
+        review_note(results),
         problem_report(results),
     ]
     return "\n\n".join(block for block in blocks if block is not None)

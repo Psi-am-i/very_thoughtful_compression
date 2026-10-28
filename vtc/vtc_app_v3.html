@@ -1428,6 +1428,9 @@ body{
    blank space on clean rows). The status badge on the right stays a constant size. */
 .r-mark{display:inline-block;width:12px;color:var(--accent);font-weight:700;text-align:left}
 .r-rev{display:inline-flex;gap:6px;margin-left:8px;flex:0 0 auto}
+.r-review-note{margin:10px 0 6px;padding:8px 12px;border-left:2px solid var(--warn-line);
+  font-size:12.5px;line-height:1.45;color:var(--ink-2)}
+.r-review-note[hidden]{display:none}
 .r-rbtn{font-family:'IBM Plex Mono',monospace;font-size:10.5px;padding:3px 8px;border:1px solid var(--rule);
   border-radius:var(--r);background:var(--paper-hi);color:var(--ink);cursor:pointer;white-space:nowrap}
 .r-rbtn:hover{border-color:var(--accent);color:var(--accent)}
@@ -7127,6 +7130,7 @@ function predictedVsActual(predicted, actual){
                : `${(1/r).toFixed(1)}x less than estimated`;
 }
 
+const REVIEW_MSG = 'Some software encodes came out smaller than the original, but not quite at your saving target. They took a long time, so they were kept: every original is still in its usual place, and its smaller copy is in an “encode review” folder beside it. You may wish to keep them. Replace or discard each one with Keep new or Keep original below, or by hand in Finder.';
 function drawReport(){
   const R=RUN;
   const hrs=Math.floor((R.mins||0)/60), m=(R.mins||0)%60;
@@ -7174,6 +7178,18 @@ function drawReport(){
       return `<button data-t="${k}" class="${rTab===k?'on':''}${warn}">${l} · ${counts[k].toLocaleString()}</button>`;
     }).join('');
   $('#r-tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{ rTab=b.dataset.t; trashArmed=false; drawReport(); });
+  // Software copies kept for review (Simon, 28 Oct): whenever a job used an "encode
+  // review" folder, say where everything is and why the copies were kept.
+  const nRev = R.rows.filter(r=>r.review && !r.reviewed).length;
+  let revNote = $('#r-review-note');
+  if(!revNote && nRev){
+    revNote = document.createElement('p'); revNote.id='r-review-note'; revNote.className='r-review-note';
+    $('#r-tabs').parentNode.insertBefore(revNote, $('#r-tabs'));
+  }
+  if(revNote){
+    revNote.hidden = !nRev;
+    revNote.innerHTML = nRev ? `<b>${nRev} smaller cop${nRev===1?'y':'ies'} to review.</b> ${REVIEW_MSG}` : '';
+  }
   const rows=R.rows.filter(r=>r.t===rTab);
   $('#r-list').innerHTML = rows.length
     ? rows.map(r=>{
@@ -7419,7 +7435,9 @@ $('#r-log').onclick=()=>{
          + (R.stopped ? ' · stopped early' : '')];
   const R_SRC = R.utility ? uFolder() : SRC.k;
   const lines=[`Very Thoughtful Compression — ${R.utility?'utilities':'run'} report`,`Source: ${R_SRC}`,
-    ...head,'',
+    ...head,
+    ...(R.rows.some(r=>r.review && !r.reviewed) ? ['', REVIEW_MSG.replace(' below,', ' in the app’s report,')] : []),
+    '',
     ...R.rows.map(r=>{
       const tag = (r.review && !r.reviewed) ? 'REVIEW' : r.t==='ok' ? 'DONE' : r.t==='skip' ? 'SKIP'
                 : r.sev==='err' ? 'ERROR' : r.sev==='warn' ? 'WARN' : 'NOTE';

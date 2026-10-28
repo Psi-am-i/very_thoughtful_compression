@@ -249,11 +249,14 @@ def test_software_under_the_bar_is_kept_beside_the_original(monkeypatch):
     d, src = _lib()
     cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
     r = _software(monkeypatch, cfg, src, 0.88, srt=True)          # 12% smaller, bar 25%
-    rev = d / "film - [VTC review].mp4"
+    folder = d / "encode review"
+    rev = folder / "film - VTC review copy.mp4"
     assert r.outcome is Outcome.REVIEW, r
     assert src.read_bytes() == b"s" * 10_000, "the original must be untouched"
     assert rev.exists() and rev.stat().st_size == 8_800
-    assert (d / "film - [VTC review].eng.srt").exists(), "the sidecar travels with it"
+    assert (folder / "film - VTC review copy.eng.srt").exists(), "the sidecar travels with it"
+    assert (folder / "cover.jpg").read_bytes()[:3] == b"\xff\xd8\xff", "a real JPEG cover"
+    assert "not been touched" in (folder / "README.txt").read_text(encoding="utf-8")
     assert Ledger(cfg).trial_says_skip(src, 4000), "the next run does not encode it again"
     assert [e["review"] for e in pipeline.review_pending(cfg)] == [str(rev)]
     assert rev not in [p for p, _ in pipeline._walk(cfg)] if hasattr(pipeline, "_walk") else True
@@ -265,7 +268,7 @@ def test_hardware_under_the_bar_and_software_that_grew_are_discarded(monkeypatch
     cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
     r = _software(monkeypatch, cfg, src, 1.02)                    # grew: never kept
     assert r.outcome is Outcome.SKIP_MIN_SAVING
-    assert not list(d.glob("*VTC review*"))
+    assert not (d / "encode review").exists()
 
 
 def test_keep_new_places_it_as_the_destination_says(monkeypatch):
@@ -278,7 +281,7 @@ def test_keep_new_places_it_as_the_destination_says(monkeypatch):
     archived = list(d.rglob("film.mp4"))
     assert any(p != src and p.read_bytes() == b"s" * 10_000 for p in archived), "original archived"
     assert (d / "film.eng.srt").exists()
-    assert not list(d.glob("*VTC review*"))
+    assert not (d / "encode review").exists()
     assert pipeline.review_pending(cfg) == []
 
 
@@ -288,7 +291,7 @@ def test_keep_original_deletes_the_kept_result(monkeypatch):
     _software(monkeypatch, cfg, src, 0.88, srt=True)
     pipeline.review_decide(cfg, pipeline.review_pending(cfg)[0], keep_new=False)
     assert src.read_bytes() == b"s" * 10_000
-    assert not list(d.glob("*VTC review*"))
+    assert not (d / "encode review").exists()
     assert pipeline.review_pending(cfg) == []
 
 
@@ -296,7 +299,7 @@ def test_a_review_file_deleted_in_finder_is_simply_gone(monkeypatch):
     d, src = _lib()
     cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
     _software(monkeypatch, cfg, src, 0.88)
-    (d / "film - [VTC review].mp4").unlink()
+    (d / "encode review" / "film - VTC review copy.mp4").unlink()
     assert pipeline.review_pending(cfg) == []
 
 
@@ -311,4 +314,20 @@ def test_sidecars_travel_for_a_bracketed_radarr_name(monkeypatch):
     assert rev.with_name(rev.stem + ".eng.srt").exists()
     pipeline.review_decide(cfg, pipeline.review_pending(cfg)[0], keep_new=True)
     assert src.with_name(src.stem + ".eng.srt").exists()
-    assert not [p for p in d.iterdir() if "VTC review" in p.name]
+    assert not (d / "encode review").exists(), "the folder goes once nothing is left to decide"
+    assert not src.with_name(src.stem + " - VTC review copy.eng.srt").exists()
+
+
+
+def test_the_review_folder_stays_while_another_copy_waits(monkeypatch):
+    """Two films in one folder (a season, say): deciding one keeps the folder for the other."""
+    d, a = _lib("ep1.mp4")
+    b = d / "ep2.mp4"
+    b.write_bytes(b"s" * 10_000)
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+    _software(monkeypatch, cfg, a, 0.88)
+    _software(monkeypatch, cfg, b, 0.88)
+    first = next(e for e in pipeline.review_pending(cfg) if e["src"] == str(a))
+    pipeline.review_decide(cfg, first, keep_new=False)
+    assert (d / "encode review" / "ep2 - VTC review copy.mp4").exists()
+    assert (d / "encode review" / "cover.jpg").exists()

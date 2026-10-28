@@ -77,10 +77,13 @@ setTimeout(async ()=>{
      [...rl().querySelectorAll('.r-rbtn')].map(b=>b.textContent), ['Keep new','Keep original']);
   ck('...and never the Trash button (it would bin the original)', rl().querySelectorAll('.r-tbtn').length, 0);
   ck('...labelled your call', /your call/.test(rl().textContent), true);
+  ck('the report says where the originals and copies are',
+     /every original is still in its usual place/.test(w.document.querySelector('#r-review-note').textContent), true);
   rl().querySelector('.r-rbtn[data-keep="new"]').click();
   await new Promise(r=>setTimeout(r,30));
   ck('Keep new asks the engine for that file', asked, ['/M/Splash.mkv','new']);
   ck('...and the row moves to Success', [w.eval('RUN.done'), w.eval('RUN.fail')], [2,0]);
+  ck('...and with nothing left to decide the note goes', w.document.querySelector('#r-review-note').hidden, true);
 
   process.stdout.write(JSON.stringify(out)); process.exit(0);
 }, 1200);

@@ -144,7 +144,8 @@ def iter_scan_entries(config: RunConfig):
     for root, dirs, files in os.walk(config.src):
         here = Path(root)
         dirs[:] = [d for d in dirs
-                   if d not in _PRUNE_DIRS and _resolved(here / d) not in skip_paths]
+                   if d not in _PRUNE_DIRS and d != REVIEW_DIR
+                   and _resolved(here / d) not in skip_paths]
         for name in files:
             if name.startswith("._"):
                 continue
@@ -346,15 +347,41 @@ def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | N
 # ── Placement (archive / delete / keep + subtitle rescue) ─────────────────────
 # ── Software results kept for review (Simon, 28 Oct) ─────────────────────────
 # A software (capped-CRF) encode that is smaller than its source but misses the
-# saving bar is kept beside the original rather than thrown away: hours of encoding
-# are never wasted, and the user decides. " - [VTC review]" is the form media
-# servers (Plex, Jellyfin) treat as a second version of the same title.
-REVIEW_TAG = " - [VTC review]"
+# saving bar is kept rather than thrown away: hours of encoding are never wasted,
+# and the user decides. It goes in an "encode review" folder beside the original,
+# named slightly differently, with a README and a cover.jpg that Plex/Jellyfin show
+# as the folder's poster saying what it is (Simon, 28 Oct).
+REVIEW_DIR = "encode review"
+REVIEW_TAG = " - VTC review copy"
 REVIEW_LOG = ".vtc_review.log"
 
 
 def review_path(src_file: Path, ext: str) -> Path:
-    return src_file.with_name(f"{src_file.stem}{REVIEW_TAG}{ext}")
+    return src_file.parent / REVIEW_DIR / f"{src_file.stem}{REVIEW_TAG}{ext}"
+
+
+def _ensure_review_dir(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    from . import review_assets
+    readme, cover = folder / "README.txt", folder / "cover.jpg"
+    if not readme.exists():
+        readme.write_text(review_assets.README, encoding="utf-8")
+    if not cover.exists():
+        cover.write_bytes(review_assets.cover_jpg())
+
+
+def _tidy_review_dir(folder: Path) -> None:
+    """Remove the review folder once it holds nothing left to decide."""
+    try:
+        left = [p for p in folder.iterdir()
+                if p.name not in ("README.txt", "cover.jpg") and not p.name.startswith(".")]
+        if left:
+            return
+        for p in folder.iterdir():
+            p.unlink()
+        folder.rmdir()
+    except OSError as e:
+        log.warning("could not tidy %s: %s", folder, e)
 
 
 def _review_log(config: RunConfig) -> Path:
@@ -398,12 +425,18 @@ def review_decide(config: RunConfig, entry: dict, keep_new: bool) -> list[Note]:
         res = EncodeResult(ok=True, out_bytes=rev.stat().st_size,
                            sidecars_made=int(entry.get("sidecars_made") or 0),
                            dropped_subs_reason=entry.get("dropped_subs_reason") or "")
-        notes = _place(config, src, Path(entry["out"]), rev, res)
+        # _place relocates sidecars named after the file it moves; the review copy's
+        # carry REVIEW_TAG, which the output must not inherit, so move them here.
+        out = Path(entry["out"])
+        for sc in rev.parent.glob(_glob.escape(rev.stem) + "*.srt"):
+            shutil.move(str(sc), str(out.with_name(out.stem + sc.name[len(rev.stem):])))
+        notes = _place(config, src, out, rev, res)
     else:
         for sc in rev.parent.glob(_glob.escape(rev.stem) + "*.srt"):
             sc.unlink(missing_ok=True)
         rev.unlink()
         notes = []
+    _tidy_review_dir(rev.parent)
     _review_append(config, {**entry, "decided": "new" if keep_new else "original",
                             "decided_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
     return notes
@@ -415,6 +448,13 @@ def _keep_for_review(config: RunConfig, ledger: Ledger, lkey: str, src_file: Pat
     """Move a validated software result beside its original as the review copy.
     The original is not touched. Same wait-for-room handling as placement."""
     rev = review_path(src_file, ext)
+    try:
+        _ensure_review_dir(rev.parent)
+    except OSError as e:
+        tmp.unlink(missing_ok=True)
+        return FileResult(src_file, Outcome.ERROR, src_bytes=src_bytes,
+                          notes=[Note("ERROR", f"could not create the “{REVIEW_DIR}” folder: {e} "
+                                               f"— original left untouched")])
     while True:
         try:
             netmove.robust_move(tmp, rev, notify=notify, abort=abort_requested)
@@ -446,8 +486,8 @@ def _keep_for_review(config: RunConfig, ledger: Ledger, lkey: str, src_file: Pat
     bar = round((1 - config.min_saving_ratio) * 100)
     return FileResult(src_file, Outcome.REVIEW, src_bytes=src_bytes, out_bytes=res.out_bytes,
                       notes=[Note("NOTE", f"software result {pct}% smaller, under the {bar}% bar — "
-                                          f"kept beside the original as “{rev.name}” for you to "
-                                          f"keep or discard; the original is untouched")])
+                                          f"kept in the “{REVIEW_DIR}” folder beside the original "
+                                          f"for you to keep or discard; the original is untouched")])
 
 
 def _archive_dest(config: RunConfig, src_file: Path) -> Path:
