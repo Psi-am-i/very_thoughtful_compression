@@ -134,7 +134,7 @@
     - — App today: "Slightly blunter than software at the same target; the size difference is small to moderate". Hardware H.265 no longer gets the same target (`model.py` `HW_HEVC_SCALE` = 0.80/0.60).
   - `encoder.1` **Software**
     - Tag: libx265 / libx264
-    - Description: Capped CRF at each tier's own measured band — x265 crf 24 at OK down to 16 at Insane, x264 21 down to 14 — preset medium. CRF is a constant-quality target and the tier bitrate becomes a ceiling on peaks via maxrate and bufsize — quality first, with the target as a limit rather than a goal. Better per bit. Considerably slower. Correct if time is genuinely no object.
+    - Description: Capped CRF at each tier's own measured band — x265 crf 24 at OK down to 16 at Insane, x264 21 down to 14 — preset medium. CRF is a constant-quality target and the tier bitrate becomes a ceiling on peaks via maxrate and bufsize — quality first, with the target as a limit rather than a goal. Files are likely to come out considerably smaller than hardware at the same quality (measured: 30–100% of the ceiling, depending on the film), so estimates assume 80% of it, and a result that misses your saving bar is kept beside the original for you to keep or discard rather than thrown away. Considerably slower. Correct if time is genuinely no object.
 
 ### 3.6 DESTINATION  `q:dest`
 - **Title:** What happens to the originals?

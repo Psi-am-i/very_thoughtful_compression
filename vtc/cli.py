@@ -291,7 +291,9 @@ def interactive_config(src: Path | None) -> RunConfig:
         "Encoder?",
         ["auto     — hardware if available",
          "hardware — VideoToolbox (fast, bitrate-targeted)",
-         "software — libx264/libx265 (slower, capped-CRF, best quality)"], default=1) - 1]
+         "software — libx264/libx265 (slower, capped-CRF; likely considerably smaller "
+         "at the same quality; a result under the saving bar is kept for you to decide)"],
+        default=1) - 1]
 
     jobs = {1: 1, 2: 2, 3: 4}[_menu("Parallel encode jobs?", ["1", "2", "4"], default=1)]
 
