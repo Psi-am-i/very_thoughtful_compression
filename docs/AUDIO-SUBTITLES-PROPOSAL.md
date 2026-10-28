@@ -66,10 +66,7 @@ that auto-arms and reads **Continue**.
  └──────────────────────────────────────────────────────────────┘
 ```
 
-The table rows are **measured**. Recount under the decided rules (**measured**, per-track ffprobe, 28 Oct): Beast Movies has 19 DTS-HD MA and 1 TrueHD lossless tracks among 187 DTS/TrueHD; **Convert lossless** saves ~9 GB (0.2% of the library; 19 tracks' bitrates estimated from the file's audio total); **Convert high-bitrate** saves 0.107 TB on 157 files (2.0%). The stereo track **adds** ~0.17 GB per 2-hour film. This library's rips are mostly already lossy, so option 2 does little here; on a library of untouched Blu-ray remuxes it is the larger saving. Earlier figure, superseded: the facts
-file's 326 files / 0.20 TB is codec-blind (every track over 640 kbps to AAC, E-AC-3
-included). The §3 rule touches fewer — only 160 files have a DTS, TrueHD or FLAC main
-track — and keeping lossless tracks lowers it by a share nobody has measured (§8 item 0).
+The table rows are **measured**. Recount under the decided rules (**measured**, per-track ffprobe, 28 Oct): Beast Movies has 19 DTS-HD MA and 1 TrueHD lossless tracks among 187 DTS/TrueHD; **Convert lossless** saves ~9 GB (0.2% of the library; 19 tracks' bitrates estimated from the file's audio total); **Convert high-bitrate** saves 0.107 TB on 157 files (2.0%). The stereo track **adds** ~0.17 GB per 2-hour film. This library's rips are mostly already lossy, so option 2 does little here; on a library of untouched Blu-ray remuxes it is the larger saving.
 The THIS RUN column and the footnote follow the armed option; the right rail's count line
 gains an audio term (§5). **Show the N files** opens them biggest-saving-first in the
 `#modern-list` shape.
