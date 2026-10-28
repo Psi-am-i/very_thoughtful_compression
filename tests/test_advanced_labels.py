@@ -60,6 +60,7 @@ def test_bitrate_floor_label():
 # ── "Re-encode tolerance — only re-encode a source more than this % over" ─────
 def test_reencode_tolerance_label():
     cfg = _cfg(tol=25)
+    cfg = pipeline.with_hardware(cfg, 'h264_videotoolbox')   # ceiling arithmetic: hardware spends its target
     assert abs(cfg.tier_over_tolerance - 1.25) < 1e-9
     tgt = 4000
     assert over_target(4000 * 1.24, tgt, cfg.tier_over_tolerance) is False   # inside 25%
@@ -267,6 +268,7 @@ def test_prediction_models_audio_separately():
                      height=1080, fps=24.0, bit_rate=video_bps, duration=dur,
                      audio=[AudioTrack(1, "truehd", 6)])
     cfg = _cfg()
+    cfg = pipeline.with_hardware(cfg, 'h264_videotoolbox')   # ceiling arithmetic: hardware spends its target
     got = pipeline.predict_output_bytes(cfg, info, size, Mode.SHRINK, 2500)
 
     # truth: 2.5 Mbps of video for 2 hours, plus the audio carried across intact
@@ -284,6 +286,7 @@ def test_prediction_reprices_audio_when_it_is_re_encoded():
                      audio=[AudioTrack(1, "truehd", 6)])
     size = int(13_000_000 / 8 * dur)
     cfg = _cfg(audio="aac", abMulti=448)
+    cfg = pipeline.with_hardware(cfg, 'h264_videotoolbox')   # ceiling arithmetic: hardware spends its target
     got = pipeline.predict_output_bytes(cfg, info, size, Mode.SHRINK, 2500)
     expect = int(2_500_000 / 8 * dur + 448_000 / 8 * dur)      # video + AAC 448k
     assert abs(got - expect) / expect < 0.02, (got, expect)

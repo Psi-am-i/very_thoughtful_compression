@@ -122,6 +122,17 @@ HW_HEVC_SCALE = 0.80 / HEVC_FACTOR_HD
 # The lowest is used, so a prediction never skips a file that would have cleared.
 HW_LANDING = 0.97
 
+# Where a SOFTWARE (capped-CRF) encode is assumed to land against its target, for
+# deciding and predicting only — the encoder's ceiling is still the full target.
+# CRF sets quality and finishes where the content lets it, so this cannot be known
+# per file without encoding (Simon, 28 Oct: no sampling). Measured on the 6 Sept
+# matrix (software, 60 s clips, unclamped): 1080p H.265 medians GOOD 0.77,
+# EXCELLENT 0.87, STELLAR 0.87 (range 0.30-1.00 by content); 4K 0.92-0.98.
+# 0.80 is Simon's choice: it widens software's net to the files the ceiling
+# called marginal (Beast Movies, H.265 Excellent: 299 -> 364 files); results that
+# then miss the saving bar are kept for the user to decide, not discarded.
+SW_LANDING = 0.80
+
 # AV1 the same way — bitrate vs H.264 at equal quality, by OUTPUT resolution.
 # Set at 25% below the H.265 factors, which is the conservative end of the
 # published 20-40% BD-rate advantage of SVT-AV1 over x265, and is only honest at

@@ -2387,7 +2387,9 @@ class Api:
         return {"fullBytes": pipeline.predict_output_bytes(cfg, info, src_size, Mode.SHRINK,
                                                            target, cap=False),
                 "runs": row.encodes,
-                "aboveSource": target * 1000 >= info.effective_bps}
+                # Against where this path lands (software assumes SW_LANDING), so a
+                # software panel's tag agrees with the size beside it.
+                "aboveSource": target * pipeline._landing(cfg, info) * 1000 >= info.effective_bps}
 
     def preview_verdicts(self, answers: dict | None = None):
         """Re-judge the current preview panels against the walkthrough's answers,

@@ -24,7 +24,7 @@ from . import encode, netmove
 from .config import AudioPolicy, Container, OutputMode, RunConfig, SourceAction
 from .ffprobe import MediaInfo, probe
 from .ledger import Ledger
-from .model import HW_LANDING, OutCodec, capped_dims, classify_codec, over_target, target_kbps
+from .model import HW_LANDING, SW_LANDING, OutCodec, capped_dims, classify_codec, over_target, target_kbps
 from .model import CodecCategory
 from .result import EncodeResult, FileDetail, FileResult, Mode, Note, Outcome, ProgressCB
 
@@ -192,6 +192,18 @@ def output_path(config: RunConfig, src_file: Path, ext: str = ".mp4") -> Path:
 
 
 # ── Decision ──────────────────────────────────────────────────────────────────
+def is_software(config: RunConfig, info: MediaInfo) -> bool:
+    """Will this file be encoded in software (capped CRF)?"""
+    return not config.hardware or config.forces_software(info.path)
+
+
+def _landing(config: RunConfig, info: MediaInfo) -> float:
+    """Where the encode is assumed to land against its target, for the decision and
+    the size prediction: SW_LANDING in software, 1.0 in hardware (which spends its
+    target; the whole-file gate applies HW_LANDING itself)."""
+    return SW_LANDING if is_software(config, info) else 1.0
+
+
 def file_target_kbps(config: RunConfig, info: MediaInfo, clamp: bool = False) -> int:
     """The tier's video target for this whole file — THE one calculation.
 
@@ -245,7 +257,7 @@ def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | N
         return file_target_kbps(config, info, clamp)
 
     if category is CodecCategory.H264:
-        decision_target = tgt(clamp=False)
+        decision_target = tgt(clamp=False) * _landing(config, info)
         # Two gates, and a shrink has to clear BOTH:
         #   1. convergence — a file already at (or within tolerance of) its tier
         #      target is left alone, so re-runs don't keep shaving the same file.
@@ -290,7 +302,7 @@ def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | N
         # work — it cannot: vtc_lossy_generation is checked above and returns
         # SKIP_SECOND_GEN before we ever get here.
         if config.modern_eligible(info.vcodec):
-            decision_target = tgt(clamp=False)
+            decision_target = tgt(clamp=False) * _landing(config, info)
             worth = (over_target(src_kbps, decision_target, config.modern_over_tolerance)
                      and decision_target <= src_kbps * config.min_saving_ratio
                      and _whole_file_worth(config, info, tgt(clamp=True)))
@@ -407,7 +419,8 @@ def _place(config: RunConfig, src_file: Path, out: Path, tmp: Path,
 
 # ── Dry-run planning (decide without encoding) ────────────────────────────────
 def predict_output_bytes(config: RunConfig, info: MediaInfo, size: int,
-                         mode: Mode | None, target_kbps_: int, cap: bool = True) -> int:
+                         mode: Mode | None, target_kbps_: int, cap: bool = True,
+                         landing: float | None = None) -> int:
     """Predicted output size in bytes for a file that has already been decided.
 
     The obvious model — scale the whole file by target/source bitrate — is wrong,
@@ -431,7 +444,11 @@ def predict_output_bytes(config: RunConfig, info: MediaInfo, size: int,
     src_kbps = info.effective_bps / 1000.0
     if dur <= 0 or target_kbps_ <= 0 or src_kbps <= 0:
         return size
-    video_out = target_kbps_ * 1000.0 / 8.0 * dur
+    # A shrink lands where its encoder does: at the target in hardware, under it in
+    # software (SW_LANDING). `landing=1.0` asks for the ceiling (space_needed).
+    if landing is None:
+        landing = _landing(config, info) if mode is Mode.SHRINK else 1.0
+    video_out = target_kbps_ * landing * 1000.0 / 8.0 * dur
     if info.bit_rate:                     # per-stream video bitrate known
         other = max(0.0, size - info.bit_rate / 8.0 * dur)
     elif info.audio_bps:
@@ -613,7 +630,9 @@ def space_needed(config: RunConfig, info: MediaInfo, size: int,
     hardware usually lands: overestimating costs a short wait, underestimating costs
     a failed copy at the end of the encode.
     """
-    pred = predict_output_bytes(config, info, size, mode, target_kbps_)
+    # The full ceiling, never the assumed software landing: a software encode can
+    # still finish at 100% of its target, and under-reserving fails the final copy.
+    pred = predict_output_bytes(config, info, size, mode, target_kbps_, landing=1.0)
     return int(pred * 1.05) + SPACE_HEADROOM
 
 

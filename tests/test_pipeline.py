@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vtc import pipeline, report  # noqa: E402
 from vtc.config import Encoder, RunConfig, SourceAction, Tier  # noqa: E402
 from vtc.ffprobe import MediaInfo, probe  # noqa: E402
-from vtc.model import target_kbps  # noqa: E402
+from vtc.model import OutCodec, target_kbps  # noqa: E402
 from vtc.result import Mode, Outcome  # noqa: E402
 
 _HAVE_FF = shutil.which("ffmpeg") and shutil.which("ffprobe")
@@ -90,7 +90,9 @@ def test_shrink_only_when_it_can_clear_the_savings_bar():
     Files merely OVER target used to be encoded and then thrown away by the size
     gate — original safe, but the time wasted and the estimate over-promising.
     """
-    cfg = RunConfig(src=Path("."), tier=Tier.GOOD)
+    # Hardware: it spends its target, so the gate is the ceiling arithmetic itself.
+    cfg = pipeline.with_hardware(RunConfig(src=Path("."), tier=Tier.GOOD, out_codec=OutCodec.H264),
+                                 "h264_videotoolbox")
     target = target_kbps(cfg.tier, 1920 * 1080, 24.0, cfg.out_codec)
     bar = target / cfg.min_saving_ratio          # source must be at least this fat
 
@@ -107,6 +109,23 @@ def test_shrink_only_when_it_can_clear_the_savings_bar():
     mode, outcome, _ = pipeline.decide(cfg, _h264(int(target * 0.9)))
     assert mode is None and outcome is Outcome.SKIP_AT_TIER, (mode, outcome)
     print("  ok  shrink decision requires a predicted saving, not just over-target")
+
+
+def test_software_assumes_it_lands_under_its_ceiling():
+    """Simon, 28 Oct: software (capped CRF) usually finishes under its target, so its
+    decision assumes SW_LANDING of it. A file hardware leaves in the dead zone is one
+    software tries; the ceiling it is encoded at does not move."""
+    from vtc.model import SW_LANDING
+    sw = RunConfig(src=Path("."), tier=Tier.GOOD, out_codec=OutCodec.H264)
+    hw = pipeline.with_hardware(sw, "h264_videotoolbox")
+    target = target_kbps(sw.tier, 1920 * 1080, 24.0, sw.out_codec)
+    src = int(target / sw.min_saving_ratio * 0.9)          # hardware's dead zone
+    assert pipeline.decide(hw, _h264(src))[0] is None
+    mode, _o, enc_target = pipeline.decide(sw, _h264(src))
+    assert mode is Mode.SHRINK
+    # The encoder's ceiling is still the full target, not the assumed landing.
+    assert enc_target == pipeline.file_target_kbps(sw, _h264(src), clamp=True)
+    assert enc_target > target * SW_LANDING
 
 
 def _run_all():
