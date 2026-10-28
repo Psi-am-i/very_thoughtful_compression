@@ -42,6 +42,10 @@ class Outcome(str, Enum):
     SKIP_CODEC = "skip-codec"
     SKIP_SECOND_GEN = "skip-second-generation"               # unsupported/mezzanine codec, left untouched
     RESUME = "resume"                       # already done under these settings (ledger hit)
+    # A software encode that is smaller than the source but missed the saving bar,
+    # kept beside the original for the user to keep or discard (Simon, 28 Oct). Not
+    # a change until they choose: the original is untouched.
+    REVIEW = "review"
     ERROR = "error"                         # encode failed / empty output; source untouched
 
     @property

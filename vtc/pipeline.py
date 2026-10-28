@@ -9,6 +9,8 @@ file. Mirrors process_one / _process_one_impl in the bash script.
 from __future__ import annotations
 
 import errno
+import glob as _glob
+import json
 import logging
 import os
 import shutil
@@ -149,6 +151,10 @@ def iter_scan_entries(config: RunConfig):
             # A Utilities temp left by a crash (".<stem>.<tag>.part.mp4", written beside
             # the source) is not a video of the library: never queue it.
             if name.startswith(".") and ".part" in name:
+                continue
+            # A software result kept for the user's decision (REVIEW_TAG) is not a
+            # video of the library either until they keep it.
+            if REVIEW_TAG in name:
                 continue
             if Path(name).suffix.lower() not in exts:
                 continue
@@ -338,6 +344,112 @@ def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | N
 
 
 # ── Placement (archive / delete / keep + subtitle rescue) ─────────────────────
+# ── Software results kept for review (Simon, 28 Oct) ─────────────────────────
+# A software (capped-CRF) encode that is smaller than its source but misses the
+# saving bar is kept beside the original rather than thrown away: hours of encoding
+# are never wasted, and the user decides. " - [VTC review]" is the form media
+# servers (Plex, Jellyfin) treat as a second version of the same title.
+REVIEW_TAG = " - [VTC review]"
+REVIEW_LOG = ".vtc_review.log"
+
+
+def review_path(src_file: Path, ext: str) -> Path:
+    return src_file.with_name(f"{src_file.stem}{REVIEW_TAG}{ext}")
+
+
+def _review_log(config: RunConfig) -> Path:
+    return Path(config.src) / REVIEW_LOG
+
+
+def review_pending(config: RunConfig) -> list[dict]:
+    """Undecided review entries at this scan root whose review file still exists
+    (one deleted in Finder is simply gone). Latest entry per review file wins."""
+    entries: dict[str, dict] = {}
+    try:
+        for line in _review_log(config).read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            entries[e.get("review", "")] = e
+    except OSError:
+        return []
+    return [e for e in entries.values()
+            if not e.get("decided") and e.get("review") and Path(e["review"]).exists()]
+
+
+def _review_append(config: RunConfig, entry: dict) -> None:
+    try:
+        with open(_review_log(config), "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+    except OSError as e:
+        log.warning("could not write %s: %s", REVIEW_LOG, e)
+
+
+def review_decide(config: RunConfig, entry: dict, keep_new: bool) -> list[Note]:
+    """Apply the user's choice for one kept result. Keep new: place it exactly as a
+    finished encode is placed (_place: the destination setting archives or deletes
+    the original, sidecars travel). Keep original: delete the kept result."""
+    rev = Path(entry["review"])
+    src = Path(entry["src"])
+    if not rev.exists():
+        raise FileNotFoundError(f"{rev.name} is no longer there")
+    if keep_new:
+        res = EncodeResult(ok=True, out_bytes=rev.stat().st_size,
+                           sidecars_made=int(entry.get("sidecars_made") or 0),
+                           dropped_subs_reason=entry.get("dropped_subs_reason") or "")
+        notes = _place(config, src, Path(entry["out"]), rev, res)
+    else:
+        for sc in rev.parent.glob(_glob.escape(rev.stem) + "*.srt"):
+            sc.unlink(missing_ok=True)
+        rev.unlink()
+        notes = []
+    _review_append(config, {**entry, "decided": "new" if keep_new else "original",
+                            "decided_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    return notes
+
+
+def _keep_for_review(config: RunConfig, ledger: Ledger, lkey: str, src_file: Path,
+                     out: Path, tmp: Path, ext: str, res: EncodeResult, src_bytes: int,
+                     target: int, notify) -> FileResult | None:
+    """Move a validated software result beside its original as the review copy.
+    The original is not touched. Same wait-for-room handling as placement."""
+    rev = review_path(src_file, ext)
+    while True:
+        try:
+            netmove.robust_move(tmp, rev, notify=notify, abort=abort_requested)
+            break
+        except netmove.Aborted:
+            tmp.unlink(missing_ok=True)
+            return None
+        except OSError as e:
+            if e.errno == errno.ENOSPC and tmp.exists():
+                if netmove.wait_for_space(rev.parent, tmp.stat().st_size + SPACE_HEADROOM,
+                                          notify=notify, give_up=stop_requested):
+                    continue
+                tmp.unlink(missing_ok=True)
+                return None
+            return FileResult(src_file, Outcome.ERROR, src_bytes=src_bytes,
+                              notes=[Note("ERROR", f"could not keep the result beside the "
+                                                   f"original: {e} — original left untouched")])
+    for sc in tmp.parent.glob(_glob.escape(tmp.stem) + "*.srt"):
+        shutil.move(str(sc), str(rev.with_name(rev.stem + sc.name[len(tmp.stem):])))
+    _review_append(config, {
+        "src": str(src_file), "review": str(rev), "out": str(out),
+        "src_bytes": src_bytes, "out_bytes": res.out_bytes,
+        "sidecars_made": res.sidecars_made, "dropped_subs_reason": res.dropped_subs_reason,
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    if ledger.enabled:
+        ledger.add(lkey)
+        ledger.trial_add(src_file, target, res.out_bytes, src_bytes)
+    pct = round((1 - res.out_bytes / src_bytes) * 100) if src_bytes else 0
+    bar = round((1 - config.min_saving_ratio) * 100)
+    return FileResult(src_file, Outcome.REVIEW, src_bytes=src_bytes, out_bytes=res.out_bytes,
+                      notes=[Note("NOTE", f"software result {pct}% smaller, under the {bar}% bar — "
+                                          f"kept beside the original as “{rev.name}” for you to "
+                                          f"keep or discard; the original is untouched")])
+
+
 def _archive_dest(config: RunConfig, src_file: Path) -> Path:
     rel_parent = _rel(config, src_file).parent
     base = config.resolved_archive_dir()
@@ -387,7 +499,7 @@ def _place(config: RunConfig, src_file: Path, out: Path, tmp: Path,
     # Relocate any sidecar .srt files the encoder wrote next to the (local) temp.
     # shutil.move, not Path.rename: the destination is often a different volume than
     # the local scratch, and os.rename across filesystems throws EXDEV and hangs the run.
-    for sc in tmp.parent.glob(tmp.stem + "*.srt"):
+    for sc in tmp.parent.glob(_glob.escape(tmp.stem) + "*.srt"):
         shutil.move(str(sc), str(out.with_name(out.stem + sc.name[len(tmp.stem):])))
     if res.sidecars_made:
         notes.append(Note("NOTE", f"{res.sidecars_made} subtitle track(s) written as sidecar .srt "
@@ -921,7 +1033,13 @@ def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
     # original untouched and drop the temp.
     too_big = (mode is Mode.SHRINK and res.out_bytes > src_bytes * config.keep_ratio) \
         or (mode is Mode.TRANSCODE and res.out_bytes > src_bytes * _TRANSCODE_GROW_TOLERANCE)
-    if too_big:
+    # A SOFTWARE shrink that came out smaller but missed the bar is kept for the
+    # user's decision instead (Simon, 28 Oct): software was let into the files the
+    # ceiling called marginal, and hours of encoding are never thrown away. Never a
+    # file that grew: "never make a file worse" still holds, and that one is dropped.
+    review = (too_big and mode is Mode.SHRINK and res.out_bytes < src_bytes
+              and (hw_encoder is None or config.forces_software(src_file)))
+    if too_big and not review:
         tmp.unlink(missing_ok=True)
         r = FileResult(src_file, Outcome.SKIP_MIN_SAVING)
         if ledger.enabled:
@@ -948,6 +1066,10 @@ def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
         return FileResult(src_file, Outcome.ERROR, src_bytes=src_bytes,
                           notes=[Note("ERROR", f"encoded file failed validation ({why}) "
                                                f"— original left untouched")])
+
+    if review:
+        return _keep_for_review(config, ledger, lkey, src_file, out, tmp, ext, res,
+                                src_bytes, target, notify)
 
     # Placement moves the finished temp onto the (often network) output volume. That
     # copy can stall if the share goes unresponsive and then fail late with an OSError

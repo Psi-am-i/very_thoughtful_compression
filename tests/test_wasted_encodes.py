@@ -79,7 +79,7 @@ def _run_once(monkeypatch, cfg, src, target, calls):
         Path(tmp).write_bytes(b"x" * size)
         return EncodeResult(ok=True, out_path=tmp, out_bytes=size)
     monkeypatch.setattr(encode, "run_encode", fake)
-    return process_file(cfg, Ledger(cfg), None, src, probed={src: info})
+    return process_file(cfg, Ledger(cfg), "h264_videotoolbox", src, probed={src: info})   # hardware: discards
 
 
 def test_a_thrown_away_encode_is_not_repeated(monkeypatch):
@@ -142,7 +142,7 @@ def _run_at(monkeypatch, cfg, src, ratio):
         Path(tmp).write_bytes(b"x" * size)
         return EncodeResult(ok=True, out_path=tmp, out_bytes=size)
     monkeypatch.setattr(encode, "run_encode", fake)
-    return process_file(cfg, Ledger(cfg), None, src, probed={src: info})
+    return process_file(cfg, Ledger(cfg), "h264_videotoolbox", src, probed={src: info})   # hardware: discards
 
 
 def test_keep_ratio_is_the_bar_less_the_convergence_margin():
@@ -217,3 +217,98 @@ def test_a_non_default_saving_bar_re_evaluates_the_library():
     base = RunConfig(src=Path("/lib"))
     assert "sav" not in base.settings_signature()           # 25%: old ledgers still match
     assert "sav15" in replace(base, min_saving_ratio=0.85).settings_signature()
+
+
+
+# ── 4. a software result under the bar is kept for the user (Simon, 28 Oct) ───
+def _software(monkeypatch, cfg, src, ratio, srt=False):
+    info = MediaInfo(path=src, ok=True, vcodec="h264", width=1920, height=1080,
+                     fps=24.0, bit_rate=8_000_000, duration=60.0)
+    monkeypatch.setattr(pipeline, "decide", lambda *a, **k: (Mode.SHRINK, None, 4000))
+    monkeypatch.setattr(encode, "resolve_container", lambda *a, **k: pipeline.Container.MP4)
+    monkeypatch.setattr(pipeline, "probe", lambda *a, **k: info)   # validity check passes
+
+    def fake(config, info, mode, src_file, tmp, *a, **k):
+        size = int(src_file.stat().st_size * ratio)
+        Path(tmp).write_bytes(b"n" * size)
+        if srt:
+            Path(tmp).with_name(Path(tmp).stem + ".eng.srt").write_text("1\n", encoding="utf-8")
+        return EncodeResult(ok=True, out_path=tmp, out_bytes=size, sidecars_made=int(srt))
+    monkeypatch.setattr(encode, "run_encode", fake)
+    return process_file(cfg, Ledger(cfg), None, src, probed={src: info})
+
+
+def _lib(name="film.mp4"):
+    d = Path(tempfile.mkdtemp())
+    src = d / name
+    src.write_bytes(b"s" * 10_000)
+    return d, src
+
+
+def test_software_under_the_bar_is_kept_beside_the_original(monkeypatch):
+    d, src = _lib()
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+    r = _software(monkeypatch, cfg, src, 0.88, srt=True)          # 12% smaller, bar 25%
+    rev = d / "film - [VTC review].mp4"
+    assert r.outcome is Outcome.REVIEW, r
+    assert src.read_bytes() == b"s" * 10_000, "the original must be untouched"
+    assert rev.exists() and rev.stat().st_size == 8_800
+    assert (d / "film - [VTC review].eng.srt").exists(), "the sidecar travels with it"
+    assert Ledger(cfg).trial_says_skip(src, 4000), "the next run does not encode it again"
+    assert [e["review"] for e in pipeline.review_pending(cfg)] == [str(rev)]
+    assert rev not in [p for p, _ in pipeline._walk(cfg)] if hasattr(pipeline, "_walk") else True
+    assert rev not in list(pipeline.iter_video_files(cfg)), "never queued as a library video"
+
+
+def test_hardware_under_the_bar_and_software_that_grew_are_discarded(monkeypatch):
+    d, src = _lib()
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+    r = _software(monkeypatch, cfg, src, 1.02)                    # grew: never kept
+    assert r.outcome is Outcome.SKIP_MIN_SAVING
+    assert not list(d.glob("*VTC review*"))
+
+
+def test_keep_new_places_it_as_the_destination_says(monkeypatch):
+    d, src = _lib()
+    cfg = RunConfig(src=d, source_action=SourceAction.ARCHIVE, min_saving_ratio=0.75)
+    _software(monkeypatch, cfg, src, 0.88, srt=True)
+    entry = pipeline.review_pending(cfg)[0]
+    pipeline.review_decide(cfg, entry, keep_new=True)
+    assert src.read_bytes() == b"n" * 8_800, "the kept result now has the original's name"
+    archived = list(d.rglob("film.mp4"))
+    assert any(p != src and p.read_bytes() == b"s" * 10_000 for p in archived), "original archived"
+    assert (d / "film.eng.srt").exists()
+    assert not list(d.glob("*VTC review*"))
+    assert pipeline.review_pending(cfg) == []
+
+
+def test_keep_original_deletes_the_kept_result(monkeypatch):
+    d, src = _lib()
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+    _software(monkeypatch, cfg, src, 0.88, srt=True)
+    pipeline.review_decide(cfg, pipeline.review_pending(cfg)[0], keep_new=False)
+    assert src.read_bytes() == b"s" * 10_000
+    assert not list(d.glob("*VTC review*"))
+    assert pipeline.review_pending(cfg) == []
+
+
+def test_a_review_file_deleted_in_finder_is_simply_gone(monkeypatch):
+    d, src = _lib()
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+    _software(monkeypatch, cfg, src, 0.88)
+    (d / "film - [VTC review].mp4").unlink()
+    assert pipeline.review_pending(cfg) == []
+
+
+def test_sidecars_travel_for_a_bracketed_radarr_name(monkeypatch):
+    """Square brackets are glob syntax, and almost every library file is named like
+    'Film (1984) {tmdb-1} - [Bluray-1080p][DTS 5.1][x264].mkv'. The sidecar lookup
+    globbed the raw name, so for those files a sidecar .srt never moved (28 Oct)."""
+    d, src = _lib("Splash (1984) {tmdb-2619} - [Bluray-1080p][DTS 5.1][x264].mp4")
+    cfg = RunConfig(src=d, source_action=SourceAction.DELETE, min_saving_ratio=0.75)
+    _software(monkeypatch, cfg, src, 0.88, srt=True)
+    rev = pipeline.review_path(src, ".mp4")
+    assert rev.with_name(rev.stem + ".eng.srt").exists()
+    pipeline.review_decide(cfg, pipeline.review_pending(cfg)[0], keep_new=True)
+    assert src.with_name(src.stem + ".eng.srt").exists()
+    assert not [p for p in d.iterdir() if "VTC review" in p.name]
