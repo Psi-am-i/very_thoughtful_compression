@@ -231,8 +231,42 @@ def file_target_kbps(config: RunConfig, info: MediaInfo, clamp: bool = False) ->
     )
 
 
+# Picture decisions after which an audio-only job may still be worth doing.
+_AUDIO_AFTER = {Outcome.SKIP_AT_TIER, Outcome.SKIP_UNDER_TIER, Outcome.SKIP_MIN_SAVING,
+                Outcome.SKIP_MODERN}
+
+
+def audio_only_worth(config: RunConfig, info: MediaInfo) -> bool:
+    """Would converting only the soundtrack (picture copied) save at least
+    config.audio_min_saving of the file? (Simon, 28 Oct: 5%.)"""
+    if not info.audio:
+        return False
+    try:
+        size = info.path.stat().st_size
+    except OSError:
+        size = int(info.container_bit_rate / 8.0 * (info.duration or 0.0))
+    if size <= 0 or not (info.duration or 0) > 0:
+        return False
+    plan = audio_plan(config, info, to_mp4=encode.resolve_container(config, info) != Container.MKV)
+    if not plan.converts:
+        return False
+    return _audio_saved_bytes(config, info, info.duration, 0.0) >= size * config.audio_min_saving
+
+
 def decide(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | None, int]:
-    """Return (mode, skip_outcome, encode_target_kbps). Exactly one of mode/outcome is set."""
+    """Return (mode, skip_outcome, encode_target_kbps). Exactly one of mode/outcome is set.
+
+    The picture decides first (_decide_picture). A file it leaves alone, or would
+    only remux, becomes an audio-only job when the AUDIO step's plan saves enough
+    of the file (audio_only_worth)."""
+    mode, outcome, target = _decide_picture(config, info)
+    if (mode is Mode.REMUX or outcome in _AUDIO_AFTER) and audio_only_worth(config, info):
+        return (Mode.AUDIO, None, 0)
+    return (mode, outcome, target)
+
+
+def _decide_picture(config: RunConfig, info: MediaInfo) -> tuple[Mode | None, Outcome | None, int]:
+    """The picture's decision: shrink, transcode, remux, or why it is left alone."""
     category = classify_codec(info.vcodec)
     already_mp4 = info.path.suffix.lower() in (".mp4", ".m4v", ".mov")
     src_kbps = info.effective_bps / 1000.0
@@ -622,6 +656,10 @@ def predict_output_bytes(config: RunConfig, info: MediaInfo, size: int,
     """
     if mode is None or mode is Mode.REMUX:
         return size                       # a remux is a stream copy: same bytes
+    if mode is Mode.AUDIO:                # picture copied; only the soundtrack changes
+        other = max(0.0, size - info.effective_bps / 8.0 * (info.duration or 0.0))
+        out = size - _audio_saved_bytes(config, info, info.duration or 0.0, other)
+        return int(min(size, out) if cap else out)
     dur = info.duration or 0.0
     src_kbps = info.effective_bps / 1000.0
     if dur <= 0 or target_kbps_ <= 0 or src_kbps <= 0:
@@ -1098,7 +1136,8 @@ def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
     # matched bitrate, so a genuine same-size rescue isn't rejected. Both keep the
     # original untouched and drop the temp.
     too_big = (mode is Mode.SHRINK and res.out_bytes > src_bytes * config.keep_ratio) \
-        or (mode is Mode.TRANSCODE and res.out_bytes > src_bytes * _TRANSCODE_GROW_TOLERANCE)
+        or (mode is Mode.TRANSCODE and res.out_bytes > src_bytes * _TRANSCODE_GROW_TOLERANCE) \
+        or (mode is Mode.AUDIO and res.out_bytes >= src_bytes)      # never larger
     # A SOFTWARE shrink that came out smaller but missed the bar is kept for the
     # user's decision instead (Simon, 28 Oct): software was let into the files the
     # ceiling called marginal, and hours of encoding are never thrown away. Never a
@@ -1191,7 +1230,7 @@ def process_file(config: RunConfig, ledger: Ledger, hw_encoder: str | None,
             return FileResult(src_file, Outcome.ERROR, src_bytes=src_bytes,
                               notes=[Note("ERROR", f"could not write output to {out.parent}: {e}")])
     outcome = {Mode.SHRINK: Outcome.SHRINK, Mode.TRANSCODE: Outcome.TRANSCODE,
-               Mode.REMUX: Outcome.REMUX}[mode]
+               Mode.REMUX: Outcome.REMUX, Mode.AUDIO: Outcome.AUDIO_SHRINK}[mode]
     detail = _build_detail(config, info, mode, target, container, ext, src_file, res)
     r = FileResult(src_file, outcome, src_bytes=src_bytes, out_bytes=res.out_bytes,
                    notes=notes, detail=detail)
@@ -1219,7 +1258,7 @@ def _build_detail(config: RunConfig, info: MediaInfo, mode: Mode, target: int,
     # Reported in DISPLAY orientation throughout, so "2160p→1080p" describes the
     # picture a person watches rather than the axis the file is stored along.
     src_w, src_h = info.display_width, info.display_height
-    scaled = None if mode is Mode.REMUX else capped_dims(src_w, src_h, config.max_short_edge)
+    scaled = None if mode in (Mode.REMUX, Mode.AUDIO) else capped_dims(src_w, src_h, config.max_short_edge)
     out_w, out_h = scaled if scaled else (src_w, src_h)
     # bpp against the OUTPUT frame, or a downscale would report a density the file
     # does not have: the same bitrate over a quarter of the pixels is four times
@@ -1245,7 +1284,7 @@ def _build_detail(config: RunConfig, info: MediaInfo, mode: Mode, target: int,
     return FileDetail(
         mode=mode.value,
         src_vcodec=info.vcodec or "",
-        out_vcodec="" if mode is Mode.REMUX else _OUT_VCODEC.get(config.out_codec, ""),
+        out_vcodec="" if mode in (Mode.REMUX, Mode.AUDIO) else _OUT_VCODEC.get(config.out_codec, ""),
         src_ext=src_file.suffix.lower(),
         out_ext=ext,
         container_reason=encode.container_reason(config, info),

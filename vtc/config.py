@@ -116,6 +116,7 @@ class RunConfig:
     audio_add_stereo_kbps: int = 192
     audio_stereo_first: bool = False        # ...as the first, default track
     audio_keep_71: bool = True              # leave tracks over 6 channels alone
+    audio_min_saving: float = 0.05          # an audio-only job must save this share of the file
     container: Container = Container.AUTO
     keep_image_subs: bool = True            # prefer MKV over dropping PGS/DVD subtitle tracks
     keep_mkv_for_audio: bool = True         # prefer MKV over a lossy AAC conversion when the source

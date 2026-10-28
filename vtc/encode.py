@@ -399,7 +399,7 @@ def build_video_args(
     `hw_encoder` (a specific *_videotoolbox/nvenc/qsv/amf name, or None for
     software) is chosen by select_hw_encoder — hardware ABR-targets -b:v instead.
     """
-    if mode == Mode.REMUX:
+    if mode in (Mode.REMUX, Mode.AUDIO):     # the picture is copied, untouched
         vargs = ["-c:v", "copy"]
         if (info.vcodec or "").lower() == "hevc":
             vargs += ["-tag:v", "hvc1"]
@@ -559,7 +559,8 @@ def vtc_metadata(config: RunConfig, mode: Mode, target_kbps: int,
                   "_STATISTICS_WRITING_DATE_UTC", "_STATISTICS_WRITING_DATE_UTC-eng"):
         out += ["-metadata:s:v:0", f"{stale}="]
     if info is not None and not (info.comment or "").strip():
-        what = "remuxed to" if mode is Mode.REMUX else f"{mode.value} to"
+        what = ("remuxed to" if mode is Mode.REMUX else
+                "soundtrack converted, picture copied, as" if mode is Mode.AUDIO else f"{mode.value} to")
         out += ["-metadata", f"comment={VTC_SIGNATURE} {__version__} — {what} "
                              f"{_codec_label(config.out_codec)} at quality "
                              f"{round(config.bpp_for() * 1000)} on {date.today().isoformat()}"]

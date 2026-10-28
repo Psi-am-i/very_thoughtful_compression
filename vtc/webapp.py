@@ -2818,7 +2818,7 @@ class Api:
                 # model did for a length-less file anyway.
                 return (info.duration or 30 * 60) / (
                     SW_SPEED if config.forces_software(info.path) else enc_speed)
-            if mode is Mode.REMUX:
+            if mode in (Mode.REMUX, Mode.AUDIO):     # a copy pass: priced by size
                 size = size_by_path.get(info.path, 0)
                 return size / remux_bps if remux_bps > 0 and size > 0 else REMUX_S
             return SKIP_S
@@ -2849,6 +2849,8 @@ class Api:
                 return not cache_complete
             row = plan_rows.get(f) or pipeline.plan_file(config, info, trials=run_ledger)
             mode = row.mode                      # a discarded trial is already a skip here
+            if mode is Mode.AUDIO:
+                return True                      # audio-only: always rewrites the file
             if mode is Mode.REMUX:
                 # A remux is real work too: on a network share a 3 GB file is read,
                 # rewritten and copied back, minutes each. Left out, a folder of them
@@ -3063,7 +3065,7 @@ class Api:
 
 
 # ── FileResult -> the mockup's report row / summary shapes ────────────────────
-_OK = {Outcome.SHRINK, Outcome.TRANSCODE, Outcome.REMUX}
+_OK = {Outcome.SHRINK, Outcome.TRANSCODE, Outcome.REMUX, Outcome.AUDIO_SHRINK}
 # Plain-English "left alone" labels — the raw outcome names ("existing", "modern",
 # "at tier") were cryptic in the report.
 _SKIP_LABEL = {

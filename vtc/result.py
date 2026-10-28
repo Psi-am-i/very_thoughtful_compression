@@ -18,6 +18,7 @@ class Mode(str, Enum):
     SHRINK = "shrink"          # re-encode a fat source down to the tier target
     TRANSCODE = "transcode"    # legacy/MP4-incompatible codec -> chosen codec, max fidelity
     REMUX = "remux"            # MP4-friendly codec in another container -> MP4, lossless copy
+    AUDIO = "audio"            # picture copied, soundtrack converted (the AUDIO step)
 
 
 class Outcome(str, Enum):
@@ -25,6 +26,7 @@ class Outcome(str, Enum):
     SHRINK = "shrink"
     TRANSCODE = "transcode"
     REMUX = "remux"
+    AUDIO_SHRINK = "audio-shrink"           # picture copied, soundtrack converted
     SKIP_AT_TIER = "skip-at-tier"           # already within tolerance of its tier target
     SKIP_UNDER_TIER = "skip-under-tier"     # source is BELOW the chosen tier — lower quality
                                             # than asked for; left alone (can't be improved)
@@ -50,7 +52,7 @@ class Outcome(str, Enum):
 
     @property
     def changed(self) -> bool:
-        return self in (Outcome.SHRINK, Outcome.TRANSCODE, Outcome.REMUX)
+        return self in (Outcome.SHRINK, Outcome.TRANSCODE, Outcome.REMUX, Outcome.AUDIO_SHRINK)
 
 
 # NOTE/WARN/ERROR lines for the problem report.
@@ -113,6 +115,8 @@ class FileDetail:
         # 2 · what happened to the video.
         if self.mode == "remux":
             bits.append(f"{codec} copied (remux)")
+        elif self.mode == "audio":
+            bits.append(f"{codec} picture copied")
         elif self.mode == "transcode":
             bits.append(f"legacy {codec} transcoded @ {self.vid_kbps:.0f} kbps")
         else:  # shrink
@@ -129,7 +133,8 @@ class FileDetail:
         if self.bpp:
             bits.append(f"{self.bpp:.3f} bpp")
         if self.audio_action:
-            bits.append(f"audio {self.audio_action}")
+            a = self.audio_action
+            bits.append(a if a.startswith("audio") else f"audio {a}")
         if self.subs_summary:
             bits.append(self.subs_summary)
         return " · ".join(bits)

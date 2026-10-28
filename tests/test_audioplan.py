@@ -111,3 +111,38 @@ def test_a_dts_film_whose_track_is_converted_can_stay_mp4():
     info = _film(DTS51)
     assert encode.resolve_container(_cfg(AudioMode.PASSTHROUGH), info) is Container.MKV
     assert encode.resolve_container(_cfg(AudioMode.HIGH), info) is Container.MP4
+
+
+# ── audio-only jobs: the picture is left alone, the soundtrack is heavy ──────
+def _at_tier_film(tmp_path, audio, size):
+    p = tmp_path / "f.mp4"
+    with open(p, "wb") as f:
+        f.truncate(size)
+    # 1080p24 H.264 at ~the Stellar target: the picture decision leaves it alone.
+    return MediaInfo(path=p, ok=True, vcodec="h264", width=1920, height=1080, fps=24.0,
+                     duration=7200.0, bit_rate=10_000_000, container_bit_rate=11_536_000,
+                     audio=[audio], audio_bps=audio.bit_rate)
+
+
+def test_a_heavy_soundtrack_on_an_at_tier_picture_becomes_an_audio_only_job(tmp_path):
+    from vtc import pipeline
+    from vtc.model import OutCodec, Tier
+    from vtc.result import Mode
+    info = _at_tier_film(tmp_path, DTS51, int(11_536_000 / 8 * 7200))
+    cfg = pipeline.with_hardware(RunConfig(src=tmp_path, out_codec=OutCodec.H264, tier=Tier.STELLAR,
+                                           audio_mode=AudioMode.HIGH), "h264_videotoolbox")
+    assert pipeline._decide_picture(cfg, info)[0] is not Mode.SHRINK
+    assert pipeline.decide(cfg, info)[0] is Mode.AUDIO                 # saves 7.8% of the file
+    assert pipeline.decide(replace(cfg, audio_mode=AudioMode.PASSTHROUGH), info)[0] is not Mode.AUDIO
+    assert pipeline.decide(replace(cfg, audio_min_saving=0.10), info)[0] is not Mode.AUDIO
+    pred = pipeline.predict_output_bytes(cfg, info, int(11_536_000 / 8 * 7200), Mode.AUDIO, 0)
+    assert pred == int(11_536_000 / 8 * 7200) - (1_536_000 - 640_000) / 8 * 7200
+
+
+def test_an_already_shrunk_file_is_not_given_an_audio_pass():
+    """Second-generation files stay left alone (a later audio-only pass over files
+    VTC already shrank is not built)."""
+    from vtc import pipeline
+    from vtc.result import Outcome
+    info = replace(_film(DTS51), vtc={"VTC_MODE": "shrink"})
+    assert pipeline.decide(_cfg(AudioMode.HIGH), info)[1] is Outcome.SKIP_SECOND_GEN

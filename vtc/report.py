@@ -22,6 +22,7 @@ _SUMMARY_ROWS: list[tuple[str, Outcome]] = [
     ("re-encoded (shrunk)", Outcome.SHRINK),
     ("transcoded (compatibility)", Outcome.TRANSCODE),
     ("remuxed into MP4 (lossless)", Outcome.REMUX),
+    ("soundtrack converted, picture copied", Outcome.AUDIO_SHRINK),
     ("left as-is: already at tier", Outcome.SKIP_AT_TIER),
     ("left as-is: below your quality tier", Outcome.SKIP_UNDER_TIER),
     ("left as-is: already H.265/AV1/VP9", Outcome.SKIP_MODERN),
