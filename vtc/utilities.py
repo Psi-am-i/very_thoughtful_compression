@@ -42,12 +42,10 @@ MP4_INCOMPATIBLE_VIDEO = {
     "wmv1", "wmv2", "wmv3", "vc1", "msmpeg4v1", "msmpeg4v2", "msmpeg4v3", "msmpeg4",
 }
 
-# Subtitle codecs that survive conversion to MP4's mov_text with nothing lost.
-# Narrower than the encoder's embeddable set on purpose: ASS/SSA convert too, but
-# lose their styling and positioning, and a Utilities fix replaces the file in
-# place with no archive copy — so those files stay MKV rather than get worse.
-# Image subtitles (PGS, VobSub) cannot go into MP4 at all.
-_MP4_LOSSLESS_SUBS = {"subrip", "srt", "mov_text", "webvtt", "vtt", "text"}
+# Subtitle codecs that can go into MP4 as mov_text. ASS/SSA lose their styling and
+# positioning on the way but keep every line; Simon chose that over leaving the
+# file MKV (28 Oct). Image subtitles (PGS, VobSub) cannot go into MP4 at all.
+_MP4_TEXT_SUBS = {"subrip", "srt", "mov_text", "webvtt", "vtt", "text", "ass", "ssa"}
 
 # Decode-error signatures that mean the bitstream itself is damaged, from
 # fix_stash_video_errors.sh. Matched against ffmpeg's stderr.
@@ -425,11 +423,11 @@ def mp4_incompatible_codec(config: RunConfig, path: Path) -> Fault | None:
     # Only a container CHANGE can lose subtitles; an MP4 already holds what it holds.
     lost = [] if path.suffix.lower() in _MP4_EXTS else sorted(
         {(s.codec or "?").lower() for s in info.subtitles
-         if (s.codec or "").lower() not in _MP4_LOSSLESS_SUBS})
+         if (s.codec or "").lower() not in _MP4_TEXT_SUBS})
     if info.ok and lost:
         what = "picture subtitles" if any(not s.is_text for s in info.subtitles
                                           if (s.codec or "").lower() in lost) \
-            else "styled subtitles"
+            else "subtitles"
         return Fault(kind="codec",
                      detail=f"{what} ({', '.join(lost)}) cannot go into MP4 without "
                             f"being lost · keep this one as {path.suffix.lstrip('.').upper() or 'it is'}",

@@ -10,7 +10,7 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 
 ## Next tasks
 
-0. **Utilities report fix (28 Oct): check in the real app (built).** Re-run Faststart on Beast Movies, tick a few, Fix selected: unticked flagged files should read "left alone · not selected", the saved report should start "Tool: Faststart · container …" and count "Fixed / left alone / needs a look". The 755 not-selected files are still there to fix. Splash MKV → MP4 now converts (SRT becomes mov_text; checked on a 30 s cut). **Your call:** MKVs with ASS/SSA or picture subtitles are refused for To MP4 (styling or tracks would be lost and Utilities keeps no archive copy); say if ASS should convert anyway. The refusal shows at fix time only: `scan_faststart` sets `blocks_mp4` but the webapp scan worker never passes it to the page (pre-existing gap), so the row is not marked before Fix selected.
+0. **Utilities report fix (28 Oct): check in the real app (built).** Re-run Faststart on Beast Movies, tick a few, Fix selected: unticked flagged files should read "left alone · not selected", the saved report should start "Tool: Faststart · container …" and count "Fixed / left alone / needs a look". The 755 not-selected files are still there to fix. Splash MKV → MP4 now converts (SRT becomes mov_text; checked on a 30 s cut). ASS/SSA subtitles now convert to mov_text for To MP4 (styling lost; Simon's call 28 Oct); picture subtitles (PGS, VobSub) are still refused. The refusal shows at fix time only: `scan_faststart` sets `blocks_mp4` but the webapp scan worker never passes it to the page (pre-existing gap), so the row is not marked before Fix selected.
 1. **Real-app check of the progress window** on a folder with remuxes and jobs = 2: counter counts remuxes, finished rows turn to done, percentages climb instead of sitting at 0%.
 2. **Remux ETA (28 Oct, `32be5d3`, built 28 Oct):** priced by size at the rate the route (source volume → destination volume, jobs) managed on earlier runs; an unmeasured route keeps the flat 10 s until its first remux is timed. Check after the build: the second Beast run's ETA should price remuxes in minutes.
 3. **Confirm free-space line (28 Oct, `024c922`, built 28 Oct):** destination and local scratch free space against the largest output; names the file and says the run will pause if short. Scout's scratch had 50 GB free on 28 Oct.
@@ -20,18 +20,7 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 7. **Grain (x264/x265 `tune grain`): not built.** Gated on TEST-PLAN C6: it changes psy-rd, SAO, AQ and cu-tree and needs a re-fitted CRF band before the tiers mean the same thing. Software only; VideoToolbox has no equivalent. Per-file selection idea (toggle while flicking through previews) recorded here until C6 answers.
 8. **Preview sample (28 Oct, `b6f62ef`, built 28 Oct):** previews move once, mid-probe, to the first file ≥ 7 GB a run would shrink or transcode (judged at OK, honouring the bloated-modern setting); otherwise at the end of the pass to the largest re-encodable file, then the largest. A sample you picked is never moved. Check after the build on Beast Movies.
 9. **CLI menus (28 Oct, `c147bb0`): done.** Codec menu H.264 / H.265 / AV1 (H.265 default); saving 15 / 25 / 40 / Custom 1–90%.
-10. **Replace the unbacked "saves 35–50%" (25% saving option text, `vtc_app_v3.html` ~3819, and copy-deck) with the measured software-H.265 saving (Simon, 27 Oct).** The measurement exists: `/Volumes/Scout-3MacBackup/VTC-TESTING/VTC-tests-1080/results.csv` and `VTC-tests-4k/results.csv` (6 Sept, after the per-tier CRF bands `905d1d4`; libx265 arguments unchanged since). Video-stream saving vs source, libx265, 60 s clips of H.264 sources:
-
-    | source | frame | source video | OK | GOOD | EXCELLENT | STELLAR | INSANE |
-    |---|---|---|---|---|---|---|---|
-    | Downfall | 1920×1080 | 11.1 Mbps | 87% | 67% | 54% | 44% | 33% |
-    | Empire of the Sun | 1920×1080 | 7.7 Mbps | 84% | 62% | 43% | 30% | 10% |
-    | Project Hail Mary | 1920×1080 | 8.3 Mbps | 89% | 77% | 61% | 50% | 26% |
-    | Soft Skin | 3840×2160 | 79.5 Mbps | 85% | 81% | 75% | 71% | 68% |
-    | Time Lapse | 3840×2160 | 60.3 Mbps | 80% | 73% | 65% | 59% | 57% |
-
-    At 1080p the saving depends on the tier: 43–61% at EXCELLENT, 30–50% at STELLAR, 10–33% at INSANE. `VTC-tests/results.csv` (pre-band, tiers inert) also shows a lean source saving far less: Alien, 1.9 Mbps, 24%. The hardware H.265 rows in these files predate the 0.80 factor (`45e6924`) and no longer describe the shipping encoder. Next: Simon picks the wording, e.g. per tier, or "30–60% at Excellent/Stellar on a typical 1080p Blu-ray rip".
-
+10. **"Saves 35–50%" replaced (28 Oct): done.** The 25% option now reads "At 1080p, software H.265 saves 43–61% at Excellent, 30–50% at Stellar and 10–33% at Insane", from `VTC-TESTING/VTC-tests-1080/results.csv` (6 Sept); copy-deck updated.
 
 5. **Check the 14 previously wasted encodes on the next Beast run.** Under the 10% result margin (`2d3be21`) their 23.8–24.8% savings are kept, and `Ledger.trial_would_keep` reopens them although the ledger says done. Expect 13 Superstore + Fantasmas S01E05 to be re-encoded and kept. `HW_LANDING` stays 0.97; its `model.py` comment still cites the 5-clip 11 Oct basis, while 146 real encodes landed 0.924–1.002 (median 1.000).
 

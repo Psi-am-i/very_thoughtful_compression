@@ -112,8 +112,8 @@
   - `saving.1` **25%**
     - Tag: The healthy-encode bar
     - Recap label (Start modal): Must be 25% smaller — or else keep the original
-    - Description: The sensible pick if you chose H.265 or AV1: a healthy re-encode there saves 35–50%, so anything predicting under 25% was already pretty efficient — and re-encoding it spends a generation of quality for almost nothing.
-    - — "35–50%" has no measurement behind it in the repo. On the default hardware path the 1080p H.265 target is 0.80 × the H.264 one.
+    - Description: The sensible pick if you chose H.265 or AV1. At 1080p, software H.265 saves 43–61% at Excellent, 30–50% at Stellar and 10–33% at Insane, so anything predicting under 25% was already pretty efficient — and re-encoding it spends a generation of quality for almost nothing.
+    - — Measured 6 Sept on three 1080p H.264 sources (7.7–11.1 Mbps video), libx265, 60 s clips: `VTC-TESTING/VTC-tests-1080/results.csv`. Video-stream saving, software path only; the hardware path's targets are 0.80 × H.264's at 1080p.
   - `saving.2` **40%**
     - Tag: Only the truly bloated
     - Recap label (Start modal): Must be 40% smaller — or else keep the original

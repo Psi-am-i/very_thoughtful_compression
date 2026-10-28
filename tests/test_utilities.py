@@ -340,11 +340,10 @@ def test_a_codec_that_cannot_go_into_mp4_is_refused_up_front():
         assert ok.ok, ok.error
 
 
-def test_mkv_with_srt_subtitles_converts_to_mp4_and_styled_ones_are_refused():
+def test_mkv_with_srt_or_ass_subtitles_converts_to_mp4():
     """Splash (1984), 28 Oct: MKV → MP4 failed with ffmpeg's generic "Could not
-    write header" because SRT cannot be stream-copied into MP4. SRT becomes
-    mov_text with nothing lost; ASS would lose its styling and a Utilities fix
-    keeps no archive copy, so that file is refused up front instead."""
+    write header" because SRT cannot be stream-copied into MP4. SRT and ASS both
+    become mov_text (ASS loses its styling; Simon chose converting, 28 Oct)."""
     if not _HAVE_FF:
         print("  skip (no ffmpeg)"); return
     with tempfile.TemporaryDirectory() as d:
@@ -367,12 +366,10 @@ def test_mkv_with_srt_subtitles_converts_to_mp4_and_styled_ones_are_refused():
         subs = probe(d / "srt.mp4", "ffprobe").subtitles
         assert [s.codec for s in subs] == ["mov_text"], subs
 
-        fault = U.mp4_incompatible_codec(_cfg(d), d / "ass.mkv")
-        assert fault and "ass" in fault.detail, fault
+        assert U.mp4_incompatible_codec(_cfg(d), d / "ass.mkv") is None
         res = U.remux_faststart(_cfg(d), d / "ass.mkv", container="mp4")
-        assert not res.ok and "styled subtitles" in res.error, res.error
-        assert (d / "ass.mkv").exists(), "the source must be untouched after a refusal"
-        assert U.scan_faststart(_cfg(d), d / "ass.mkv").blocks_mp4
+        assert res.ok, res.error
+        assert [s.codec for s in probe(d / "ass.mp4", "ffprobe").subtitles] == ["mov_text"]
 
 
 def test_a_failed_remux_reports_ffmpegs_cause_not_its_last_line():
