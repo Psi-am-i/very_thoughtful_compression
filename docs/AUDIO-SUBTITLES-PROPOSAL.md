@@ -1,6 +1,6 @@
 # Audio & subtitles in the walkthrough — design proposal
 
-Status: proposal, 28 Oct 2026. Nothing here is implemented. Numbers marked **measured**
+Status: proposal with Simon's decisions (28 Oct 2026, §3 and §9). Nothing here is implemented. Numbers marked **measured**
 come from `docs/audio-facts-20261028.txt` (Beast Movies, 1,186 films, 5.50 TB); the
 facts file does not record how per-track bitrates were read. Numbers marked **computed**
 are arithmetic on those. Quality claims about AAC and AC-3 are **reported guidance**,
@@ -13,9 +13,9 @@ IGNORE (8 teeth; 7 on a machine with no hardware encoder).
 
 Two things are placed, in different stores:
 
-- **The playback answer** (how sound reaches the speakers) is a standing preference about
-  the user's room. It persists in `ADV` like `ADV.format`, so the next library opens with
-  it armed and the button reads **Keep**.
+- **The audio choice** (passthrough / convert lossless / convert high-bitrate, and the
+  stereo-track toggle) is a standing preference. It persists in `ADV` like `ADV.format`,
+  so the next library opens with it armed and the button reads **Keep**.
 - **The finding** (what this library's audio weighs, which files it would touch) is
   per-scan. It is the step's readout, painted from the probe.
 
@@ -27,7 +27,7 @@ that auto-arms and reads **Continue**.
 
 | Alternative | Lost because |
 |---|---|
-| Post-scan finding sheet (the `#modern-sheet` shape) | It would be the fourth sheet queued after a scan (compat, modern, bench). The playback answer is a preference, not a library finding; a dismissed sheet leaves no tooth on the comb and no row in the Confirm recap. |
+| Post-scan finding sheet (the `#modern-sheet` shape) | It would be the fourth sheet queued after a scan (compat, modern, bench). The audio choice is a preference, not a library finding; a dismissed sheet leaves no tooth on the comb and no row in the Confirm recap. |
 | Step that appears only when heavy audio is found | Probe results arrive progressively; the comb would gain a tooth mid-walkthrough. The Encoder step's condition is known at load, so it is not a precedent. |
 | Section inside the CODEC step | CODEC is a video question, and its subtitle calls itself "the only choice that meaningfully changes file size". Two decisions in one step is the over-built pattern the Ignore redesign removed. |
 | Option on the Confirm sheet | Deciding there changes the numbers on the panel the user is checking. |
@@ -39,12 +39,13 @@ that auto-arms and reads **Continue**.
 ```
  04 AUDIO
  ┌──────────────────────────────────────────────────────────────┐
- │ How does sound reach your speakers?                          │
+ │ What should happen to large soundtracks?                     │
  │ Audio is 0.65 TB of this library — 11.8%. Most of it is      │
  │ already compact. The heavy tracks are DTS and TrueHD ...     │
  │                                                              │
- │ [ HDMI · TV or receiver ] [ Optical · soundbar ]             │
- │ [ Not sure ]              [ Keep the audio as it is ]        │
+ │ [ Passthrough all audio ] [ Convert lossless audio ]         │
+ │ [ Convert high-bitrate audio ]                               │
+ │ [ ] Add a stereo track every device plays                    │
  │                                                              │
  │  MAIN TRACK      FILES   AUDIO     SHARE OF   THIS RUN       │
  │                          TB        FILE SIZE                 │
@@ -61,11 +62,11 @@ that auto-arms and reads **Continue**.
  │  Subtitles · all kinds, every language · picture subtitles   │
  │  keep a file as MKV.            [ Change subtitle settings ] │
  │                                                              │
- │ [ CONFIRM ]   Armed: HDMI · TV or receiver                   │
+ │ [ CONFIRM ]   Armed: Convert lossless audio                  │
  └──────────────────────────────────────────────────────────────┘
 ```
 
-The table rows are **measured**. The footnote's N and X are not known yet: the facts
+The table rows are **measured**. Recount under the decided rules (**measured**, per-track ffprobe, 28 Oct): Beast Movies has 19 DTS-HD MA and 1 TrueHD lossless tracks among 187 DTS/TrueHD; **Convert lossless** saves ~9 GB (0.2% of the library; 19 tracks' bitrates estimated from the file's audio total); **Convert high-bitrate** saves 0.107 TB on 157 files (2.0%). The stereo track **adds** ~0.17 GB per 2-hour film. This library's rips are mostly already lossy, so option 2 does little here; on a library of untouched Blu-ray remuxes it is the larger saving. Earlier figure, superseded: the facts
 file's 326 files / 0.20 TB is codec-blind (every track over 640 kbps to AAC, E-AC-3
 included). The §3 rule touches fewer — only 160 files have a DTS, TrueHD or FLAC main
 track — and keeping lossless tracks lowers it by a share nobody has measured (§8 item 0).
@@ -75,36 +76,59 @@ gains an audio term (§5). **Show the N files** opens them biggest-saving-first 
 
 ## 3 · Choices, defaults and wording
 
+Decided by Simon, 28 Oct. The library is often shared, so the step names the formats
+that are very large, offers smaller ones, and can add a stereo track every device plays.
+
 ```
 id:'audio', short:'AUDIO'
-title: How does sound reach your speakers?
+title: What should happen to large soundtracks?
 sub:   Some films carry soundtracks several times larger than they need to be —
-       Blu-ray DTS runs at about 1,500 kbps. Converting only those tracks frees real
-       space and leaves the picture untouched. Dolby Digital, Dolby Digital Plus and
-       AAC tracks are already compact and are never touched. Tell me how it reaches
-       your speakers and I'll pick the format that keeps your surround.
+       lossless Blu-ray tracks run at 3,000–5,000 kbps and plain DTS at about
+       1,500 kbps. Converting them frees real space and leaves the picture untouched.
+       Dolby Digital, Dolby Digital Plus and AAC tracks are already compact and are
+       never touched.
 ```
 
-| Option `k` | Tag | Description (`t`) | Maps to |
+The three options are cumulative: each converts everything the one above it does.
+
+| Option `k` | Tag | Converts | Becomes |
 |---|---|---|---|
-| **HDMI · TV or receiver** | Most space | Your player sends sound over HDMI, or you listen on the TV's speakers or headphones. Heavy tracks become AAC, which keeps 5.1 as 5.1 — it is not a downmix. | AAC 448 kbps surround, 256 kbps stereo |
-| **Optical · soundbar** | Keeps surround on optical | An optical cable carries Dolby Digital 5.1 but not AAC 5.1, which arrives as stereo. Heavy tracks become Dolby Digital at 640 kbps, its highest rate. Saves less than AAC. | AC-3 640 kbps surround, AAC 256 kbps stereo |
-| **Not sure** | Plays everywhere · default | Dolby Digital 5.1 plays as surround over HDMI and over optical, so this is right for either. | Same as Optical |
-| **Keep the audio as it is** | No change | Every track is copied. A track MP4 can't hold is still converted when a file becomes MP4, using the Not sure format. | Passthrough; forced conversions use AC-3 640 |
+| **Passthrough all audio** | No change | nothing (a track MP4 cannot hold is still converted when a file becomes MP4, to the format below) | — |
+| **Convert lossless audio** | Default | TrueHD, DTS-HD Master Audio, PCM, FLAC | surround → AC-3 (Dolby Digital) 5.1, 640 kbps; stereo/mono → AAC 2.0, 192 kbps |
+| **Convert high-bitrate audio** | Most space | the above, plus any lossy track over 640 kbps (plain DTS, DTS-HD High Resolution) | same |
 
-Rules behind every converting answer:
+Separate toggle in the same step, off by default:
 
-- A track is converted only if its codec is DTS, TrueHD, PCM or FLAC and its bitrate is
-  over 640 kbps. AC-3, E-AC-3, AAC and Opus are copied.
-- Each track's bitrate follows its own channel count.
-- Lossless tracks (DTS-HD Master Audio, TrueHD, PCM, FLAC) are kept by default.
-  Settings → Audio gains **Also convert lossless tracks** (off). The table marks them
-  `kept (lossless)`.
-- The default is **Not sure**: it is the only converting answer that does not drop any
-  setup to stereo.
+| Toggle | Effect |
+|---|---|
+| **Add a stereo track every device plays** | Adds an AAC 2.0 track at 192 kbps, downmixed from the main track, as the second track, labelled "Stereo". The main track stays the default. About 0.17 GB on a 2-hour film. Skipped when the file's main track is already stereo. |
+
+Why these formats:
+
+- **AC-3 5.1 at 640 kbps** for converted surround: every receiver, soundbar and TV
+  decodes it and it passes through an optical link, so a shared copy never loses
+  surround. Splash's DTS 5.1: 1,536 → 640 kbps. AAC 5.1 would be smaller (448 kbps)
+  but arrives as stereo over optical.
+- **AAC 2.0 at 192 kbps** for stereo: the format phones, laptops, browsers and every
+  streaming client play directly.
+- Lossy-over-640 conversion (option 3) is a second lossy generation for plain DTS;
+  lossless conversion (option 2) is the first. That is why option 2 is the default.
+
+Every default above is changeable in **Settings → Audio** (Advanced), which the step's
+readout names when anything differs from the defaults:
+
+| Advanced setting | Default | Choices |
+|---|---|---|
+| Converted surround format | AC-3 (Dolby Digital) | AC-3, E-AC-3 (Dolby Digital Plus), AAC |
+| Converted surround bitrate | 640 kbps | 384–640 (AC-3), 384–1,024 (E-AC-3), 256–640 (AAC) |
+| Converted stereo/mono | AAC, 192 kbps | AAC 128–320 |
+| High-bitrate threshold | 640 kbps | any kbps; a lossy track above it is converted under option 3 |
+| Stereo track bitrate | 192 kbps (AAC) | 128–320 |
+| Stereo track position | second, not default | second / first and default |
+| 7.1 tracks | keep | keep / E-AC-3 7.1 |
 
 The existing Settings → Audio dropdown (Passthrough/AAC/AC-3/FLAC) stays as the expert
-override and is relabelled **Re-encode every track**; when set to anything but
+override, relabelled **Re-encode every track**; when it is set to anything but
 Passthrough the step becomes a readout naming it.
 
 ## 4 · Judging quality before committing
@@ -173,8 +197,8 @@ Figures in this wireframe and in the §5 estimate line are illustrative.
   212 re-encoded · 148 audio only (0.09 TB back, picture copied)
   ...
   CODEC        H.265 / HEVC                                change
-  AUDIO        Not sure · DTS over 640 kbps → Dolby Digital 5.1
-               640 kbps · lossless and Dolby tracks kept    change
+  AUDIO        Convert lossless · TrueHD, DTS-HD MA → Dolby
+               Digital 5.1 640 kbps · + stereo track        change
   SUBTITLES    Picture subtitles dropped in 41 files
                (originals archived)                         change
  ──────────────────────────────────────────────────────────────────
@@ -202,25 +226,31 @@ Run report:
 | 1 | Record per-track bitrate: stream `bit_rate`, else MKV `BPS` statistics tag, else absent (never the `estimated_audio_bps` guess for a user-visible saving) | `ffprobe.py` `AudioTrack` |
 | 2 | Record ffprobe `profile` (DTS, DTS-ES, DTS-HD HRA, DTS-HD MA) and channel layout. **Prerequisite**: without it a DTS-HD MA track is converted as if it were already lossy | `ffprobe.py` |
 | 3 | Per-track audio arguments (`-c:a:N`) by the §3 rule; bitrate per track's own channels | `encode.py` `_audio_attempts`, `_audio_bitrate` |
-| 4 | Passthrough into MP4 uses the playback answer instead of AAC 448 | `encode.py` |
+| 4 | Passthrough into MP4 converts what MP4 cannot hold to the step's formats (AC-3 640 / AAC 192) instead of AAC 448 for every track | `encode.py` |
 | 5 | `Mode.AUDIO` + `Outcome.AUDIO_SHRINK`; decide branch for video-left-alone files; video-copy verification | `result.py`, `pipeline.py` |
 | 6 | Size prediction re-prices per track | `pipeline.predict_output_bytes` |
 | 6a | Container choice looks at the audio *after* conversion: `_choose_container` runs on the source before `_audio_attempts`, so under Auto a DTS-in-MKV converted to AC-3 is still steered to MKV by `keep_mkv_for_audio` | `encode.py` |
 | 7 | Ledger records the audio outcome, so an audio pass over a library VTC already shrank is not skipped as *Already encoded by this tool* | `ledger.py` |
 | 8 | Estimate API returns audio-only count, audio saving, unknown-bitrate count, the per-codec breakdown, and the qualifying file list | `webapp.py` |
-| 9 | `RunConfig`: playback answer, shrink on/off, convert-lossless, audio-only gate | `config.py` |
+| 9 | `RunConfig`: audio choice (passthrough/lossless/high-bitrate), stereo-track toggle, the Advanced audio defaults below, audio-only gate | `config.py` |
+| 9a | Settings → Audio (Advanced): surround format (AC-3 / E-AC-3 / AAC) and bitrate (default AC-3 640), stereo format and bitrate (default AAC 192), the high-bitrate threshold (default 640 kbps), stereo-track bitrate and placement (default second track, 192 kbps), 7.1 handling (default keep) | `vtc_app_v3.html` Advanced modal, `webapp._apply_advanced` |
 | 10 | Listening samples: 30 s cut, PCM decode of the original, AAC/AC-3 encodes, export to folder | `webapp.py` preview server |
 | 11 | Benchmark gains an audio-only sample for the time estimate | `bench.py` |
 | 12 | UI: `M` entry, table extra, Listen deck, recap/report strings, copy deck §3.8 | `vtc_app_v3.html`, `copy-deck.md` |
 
-## 9 · Open questions for Simon
+## 9 · Decisions
+
+| Question | Decision (Simon, 28 Oct) |
+|---|---|
+| Choices | Passthrough all / Convert lossless (default) / Convert high-bitrate (over 640 kbps), cumulative |
+| Converted surround | AC-3 5.1, 640 kbps |
+| Converted stereo/mono | AAC 2.0, 192 kbps |
+| Universal stereo track | Optional toggle: AAC 2.0 192 kbps, second track, labelled Stereo; main track stays default |
+
+Still open, with recommendations:
 
 | Question | Recommendation |
 |---|---|
-| Default answer when the user hasn't said | **Not sure → AC-3 640.** AAC as default drops optical users to stereo. |
-| Convert lossless tracks (DTS-HD MA, TrueHD)? | **Off by default**, a Settings toggle. Someone who kept a lossless track probably meant to; the conversion is the first lossy step. |
-| Audio-only gate | **At least 5% of the file.** Splash is 11%; 5% excludes tracks barely over the threshold. |
-| Threshold on the optical answer | **Convert only when the source is at least 1.5× the target** (960 kbps for AC-3 640). A 768 kbps DTS track would save 128 kbps for a second lossy generation. |
-| Lossy audio conversion under *Replace · delete original* | **Archive the original when a lossless track is converted**, as track drops already do. Lossy-to-lossy follows Destination. |
-| Step name | **AUDIO.** The subtitle line is a readout; naming it "AUDIO & SUBS" promises a choice it does not offer. |
-| 7.1 tracks at 448 kbps AAC | **Use 640 kbps for 7.1** (AAC). The facts file reports 5.1/stereo/mono only, so the library count of 7.1 tracks is unknown; probe it before deciding. |
+| Audio-only minimum saving | At least 5% of the file (Splash: 11%). |
+| Delete-original destination | Archive the original when a lossless track is converted, as dropped subtitle tracks already do. Lossy-to-lossy follows Destination. |
+| 7.1 tracks | AC-3 has no 7.1; convert 7.1 to E-AC-3 7.1 at 1,024 kbps, or keep it. Three in Beast Movies (DTS 7-ch, DTS 8-ch, TrueHD 8-ch). Recommend keep. |

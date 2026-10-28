@@ -8,3 +8,12 @@ truehd     |    1 |  0.01 | 0.004 | 51.3%
 flac       |    6 |  0.04 | 0.003 |  6.2%
 opus       |    2 |  0.01 | 0.002 | 17.4%
 Files with audio over 640 kbps: 326; converting those to AAC (448k multichannel / 256k stereo per track) saves 0.20 TB = 3.6% of the library
+
+Recount under Simon's rules (28 Oct; ffprobe per audio track, profile + stream bit_rate or MKV BPS tag):
+DTS profiles: 166 DTS (lossy core), 19 DTS-HD MA (lossless), 1 DTS-HD HRA, 1 untagged; TrueHD: 1 (Atmos).
+Option 2 (convert lossless; surround -> AC-3 640, stereo -> AAC 192; 7.1 kept): 27 tracks;
+  8 with a measured bitrate save 2.2 GB, 19 without a tagged bitrate save ~6.5 GB (estimated from the
+  file's total audio rate, an upper bound) -> ~9 GB, 0.2% of the library.
+Option 3 (also lossy tracks over 640 kbps): 157 files, 0.107 TB back, 2.0% of the library (measured bitrates).
+7.1+ tracks kept by default: 3.
+Stereo fallback track (AAC 2.0 192 kbps) ADDS ~0.17 GB per 2-hour film: ~0.2 TB if added to all 1,186 films.
