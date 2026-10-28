@@ -53,6 +53,13 @@ class AudioPolicy(str, Enum):
     FLAC = "flac"                 # lossless — forces MKV
 
 
+class AudioMode(str, Enum):
+    """The AUDIO step's three cumulative choices (Simon, 28 Oct; see vtc/audioplan.py)."""
+    PASSTHROUGH = "passthrough"   # keep every track
+    LOSSLESS = "lossless"         # convert lossless tracks (the step's default)
+    HIGH = "high"                 # also convert lossy tracks over audio_high_kbps
+
+
 class Container(str, Enum):
     AUTO = "auto"   # MP4, but MKV when it must (lossless audio, image subs to keep, many tracks)
     MP4 = "mp4"
@@ -97,6 +104,18 @@ class RunConfig:
     audio_policy: AudioPolicy = AudioPolicy.PASSTHROUGH
     audio_bitrate_stereo: int = 256         # kbps, AAC/AC-3, <=2 channels
     audio_bitrate_multichannel: int = 448   # kbps, AAC/AC-3, >2 channels
+    # The AUDIO step and its Advanced defaults (vtc/audioplan.py). The engine's own
+    # default stays PASSTHROUGH; the walkthrough's default answer is LOSSLESS.
+    audio_mode: AudioMode = AudioMode.PASSTHROUGH
+    audio_high_kbps: int = 640              # a lossy track above this is "high bitrate"
+    audio_surround_codec: str = "ac3"       # converted >2-channel tracks
+    audio_surround_kbps: int = 640
+    audio_stereo_codec: str = "aac"         # converted stereo/mono tracks
+    audio_stereo_kbps: int = 192
+    audio_add_stereo: bool = False          # add an AAC 2.0 track downmixed from the main one
+    audio_add_stereo_kbps: int = 192
+    audio_stereo_first: bool = False        # ...as the first, default track
+    audio_keep_71: bool = True              # leave tracks over 6 channels alone
     container: Container = Container.AUTO
     keep_image_subs: bool = True            # prefer MKV over dropping PGS/DVD subtitle tracks
     keep_mkv_for_audio: bool = True         # prefer MKV over a lossy AAC conversion when the source
