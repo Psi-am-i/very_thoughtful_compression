@@ -39,7 +39,7 @@ import tempfile
 import time
 
 from . import __version__, bench, encode, netmove, pipeline, utilities
-from .config import AudioPolicy, Container, Encoder, OutputMode, RunConfig, SourceAction
+from .config import AudioMode, AudioPolicy, Container, Encoder, OutputMode, RunConfig, SourceAction
 from .ffprobe import probe
 from .model import OutCodec, Tier, capped_dims, target_kbps
 from .result import Mode, Outcome
@@ -408,6 +408,10 @@ def build_config(src: Path, a: dict) -> RunConfig:
     cfg = RunConfig(
         src=src, out_codec=codec, tier=_TIERS[a["quality"]],
         min_saving_ratio=1.0 - _min_saving(a, adv),
+        # The AUDIO step: 0 passthrough, 1 convert lossless, 2 convert high-bitrate.
+        # Unanswered (an older answers object) keeps passthrough: nothing changes.
+        audio_mode=[AudioMode.PASSTHROUGH, AudioMode.LOSSLESS, AudioMode.HIGH][
+            max(0, min(2, int(a.get("audio", 0))))],
         remux_to_mp4=remux, compat_transcode=transcode,
         keep_source_container=keep_container, leave_non_mp4=leave,
         encoder=_ENCODER[a["encoder"]],
@@ -519,6 +523,23 @@ def _apply_advanced(cfg: RunConfig, adv: dict) -> None:
         cfg.keep_image_subs = bool(adv["imageSubs"])
     if "keepMkvAudio" in adv:
         cfg.keep_mkv_for_audio = bool(adv["keepMkvAudio"])
+    # The AUDIO step's Advanced defaults (Settings → Audio; vtc/audioplan.py).
+    if adv.get("audioSurroundCodec") in ("ac3", "eac3", "aac"):
+        cfg.audio_surround_codec = adv["audioSurroundCodec"]
+    if (v := _num("audioSurroundKbps", int, 192, 1536)) is not None:
+        cfg.audio_surround_kbps = v
+    if (v := _num("audioStereoKbps", int, 96, 320)) is not None:
+        cfg.audio_stereo_kbps = v
+    if (v := _num("audioHighKbps", int, 192, 4000)) is not None:
+        cfg.audio_high_kbps = v
+    if "audioAddStereo" in adv:
+        cfg.audio_add_stereo = bool(adv["audioAddStereo"])
+    if (v := _num("audioAddStereoKbps", int, 96, 320)) is not None:
+        cfg.audio_add_stereo_kbps = v
+    if "audioStereoFirst" in adv:
+        cfg.audio_stereo_first = bool(adv["audioStereoFirst"])
+    if "audioKeep71" in adv:
+        cfg.audio_keep_71 = bool(adv["audioKeep71"])
     if "ledger" in adv:
         cfg.ledger_enabled = bool(adv["ledger"])
 
@@ -752,6 +773,8 @@ _BRIDGE_JS = r"""
       gateStart();
     };
     api.estimate(Object.assign({adv: window.ADV||{}, outputDir: window.__outputDir||''}, answers)).then(e=>{
+      window.__vtcLastEst = e;                       // the AUDIO step's table reads it
+      try { if(typeof renderAudioExtra==='function') renderAudioExtra(); } catch(_e){}
       if(!e){ return noProjection(''); }
       if(e.error === 'probing'){ e = { measured: false }; }
       else if(e.error){ return noProjection(e.error); }
@@ -2259,7 +2282,12 @@ class Api:
         work_src = work_out = 0
         need_max, need_name = 0, ""          # the one output that needs the most room
         # The run's own per-file evaluation (pipeline.plan_file), trial memory included.
+        audio_files = 0
+        audio_saved = 0
         for r in pipeline.plan(config, self._probes, trials=pipeline.Ledger(config)):
+            if r.mode is Mode.AUDIO:
+                audio_files += 1
+                audio_saved += r.saved
             if r.mode is not None:
                 need = pipeline.space_needed(config, r.info, r.size, r.mode, r.target_kbps)
                 if need > need_max:
@@ -2296,7 +2324,34 @@ class Api:
             "work_saved_pct": round((1 - work_out / work_src) * 100) if work_src else 0,
             "measured": self._probed_for == self._src,          # True once the full scan finishes
             "space": self._space_check(config, need_max, need_name) if measured else None,
+            # The AUDIO step: audio-only jobs (picture copied) and the library's
+            # soundtracks by main codec with what this run does to them.
+            "audio_files": audio_files,
+            "audio_saved_bytes": audio_saved,
+            "audio_table": self._audio_table(config) if measured else [],
         }
+
+    def _audio_table(self, config: RunConfig) -> list[dict]:
+        """The library's audio by each file's main track: files, audio bytes, the
+        share of those files' size, and what the plan does to that track (the same
+        audioplan rule the encoder follows)."""
+        from .audioplan import audio_plan
+        rows: dict[str, dict] = {}
+        for info, size in self._probes:
+            if not info.audio or not size:
+                continue
+            main = next((t for t in info.audio if t.default), info.audio[0])
+            name = ("DTS-HD MA" if main.lossless and main.codec == "dts"
+                    else main.codec.upper().replace("TRUEHD", "TrueHD").replace("EAC3", "E-AC-3")
+                    .replace("AC3", "AC-3").replace("PCM_", "PCM "))
+            row = rows.setdefault(name, {"codec": name, "files": 0, "bytes": 0, "audio_bytes": 0,
+                                         "converted": 0, "kept": 0})
+            row["files"] += 1
+            row["bytes"] += size
+            row["audio_bytes"] += int((info.audio_bps or 0) / 8 * (info.duration or 0))
+            act = next((t for t in audio_plan(config, info).tracks if t.index == main.index), None)
+            row["converted" if act and act.action == "convert" else "kept"] += 1
+        return sorted(rows.values(), key=lambda r: -r["audio_bytes"])
 
     @staticmethod
     def _space_check(config: RunConfig, need_max: int, need_name: str) -> dict | None:

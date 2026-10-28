@@ -85,5 +85,25 @@ setTimeout(async ()=>{
   ck('...and the row moves to Success', [w.eval('RUN.done'), w.eval('RUN.fail')], [2,0]);
   ck('...and with nothing left to decide the note goes', w.document.querySelector('#r-review-note').hidden, true);
 
+  // ── the AUDIO step (Simon, 28 Oct): three cumulative choices, the stereo toggle,
+  //    and the engine's audio table once measured
+  const ai = w.eval("M.findIndex(q=>q.id==='audio')");
+  ck('there is an AUDIO step after FRAME SIZE', [ai, w.eval(`M[${ai-1}].id`)], [ai, 'resize']);
+  ck('...with the three choices in order', w.eval(`M[${ai}].opts.map(o=>o.k)`),
+     ['Passthrough all audio','Convert lossless audio','Convert high-bitrate audio']);
+  ck('...and Convert lossless is tagged the default', w.eval(`M[${ai}].opts[1].tag`), 'Default');
+  w.__vtcLastEst = {audio_files:2, audio_saved_bytes:1.5e9,
+    audio_table:[{codec:'DTS', files:153, bytes:1.22e12, audio_bytes:1.93e11, converted:153, kept:0},
+                 {codec:'AAC', files:525, bytes:1.32e12, audio_bytes:1.09e11, converted:0, kept:525}]};
+  w.eval(`step=${ai}; armed=null; render();`);
+  const ax = w.document.querySelector('#audio-extra');
+  ck('the step shows the stereo-track toggle', !!ax.querySelector('#au-stereo'), true);
+  ck('...and the engine table, DTS converted, AAC kept',
+     [...ax.querySelectorAll('.au-tbl tbody tr')].map(r=>[r.cells[0].textContent, r.cells[4].textContent]),
+     [['DTS','converted'],['AAC','kept']]);
+  ck('...and the audio-only count', /2 files whose picture is already at your tier/.test(ax.textContent), true);
+  ax.querySelector('#au-stereo').click();
+  ck('ticking the toggle sets the Advanced key the engine reads', w.eval('ADV.audioAddStereo'), true);
+
   process.stdout.write(JSON.stringify(out)); process.exit(0);
 }, 1200);

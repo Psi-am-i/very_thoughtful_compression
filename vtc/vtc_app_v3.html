@@ -1428,6 +1428,9 @@ body{
    blank space on clean rows). The status badge on the right stays a constant size. */
 .r-mark{display:inline-block;width:12px;color:var(--accent);font-weight:700;text-align:left}
 .r-rev{display:inline-flex;gap:6px;margin-left:8px;flex:0 0 auto}
+.au-stereo{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+.au-stereo input{margin-top:3px}
+.au-tbl{margin-top:8px;font-size:12px}
 .r-review-note{margin:10px 0 6px;padding:8px 12px;border-left:2px solid var(--warn-line);
   font-size:12.5px;line-height:1.45;color:var(--ink-2)}
 .r-review-note[hidden]{display:none}
@@ -2023,6 +2026,7 @@ body{
              Custom reveals the full filter fields (mirrored from Advanced). -->
         <div class="dest-extra" id="resize-extra" hidden=""></div>
         <div class="dest-extra" id="saving-extra" hidden=""></div>
+        <div class="dest-extra" id="audio-extra" hidden=""></div>
         <div class="ignore-readout" id="ignore-extra" hidden=""></div>
         <div class="meters" id="meters"><div class="meter"><div class="ml"><span>Space</span><b data-m="Space">9.5</b></div>
      <div class="track"><div class="fill hot" data-f="Space" style="width: 95%;"></div></div></div><div class="meter"><div class="ml"><span>Compat</span><b data-m="Compat">4</b></div>
@@ -2827,6 +2831,39 @@ body{
             <div class="adv-lab"><b>Bitrate · 5.1+</b>
               <span>Target for surround tracks (&gt;2 channels) when audio is converted.</span></div>
             <div class="adv-ctrl"><input type="number" id="adv-ab-multi" min="128" max="1024" step="16"><span class="adv-unit">kbps</span></div>
+          </div>
+          <!-- The AUDIO step's defaults (vtc/audioplan.py). Used when the step converts
+               a track; the "Re-encode every track" choice above overrides them. -->
+          <div class="adv-row">
+            <div class="adv-lab"><b>AUDIO step · converted surround</b>
+              <span>What a lossless or high-bitrate surround track becomes. Dolby Digital plays everywhere, including over optical; Dolby Digital Plus is smaller on modern TVs; AAC 5.1 is smallest but arrives as stereo over optical.</span></div>
+            <div class="adv-ctrl"><select id="adv-au-surround">
+                <option value="ac3">Dolby Digital (AC-3)</option>
+                <option value="eac3">Dolby Digital Plus (E-AC-3)</option>
+                <option value="aac">AAC 5.1</option>
+              </select>
+              <input type="number" id="adv-au-surround-kbps" min="192" max="1536" step="32"><span class="adv-unit">kbps</span></div>
+          </div>
+          <div class="adv-row adv-sub">
+            <div class="adv-lab"><b>AUDIO step · converted stereo</b>
+              <span>What a converted stereo or mono track becomes (AAC).</span></div>
+            <div class="adv-ctrl"><input type="number" id="adv-au-stereo-kbps" min="96" max="320" step="16"><span class="adv-unit">kbps</span></div>
+          </div>
+          <div class="adv-row adv-sub">
+            <div class="adv-lab"><b>High-bitrate threshold</b>
+              <span>Under “Convert high-bitrate audio”, a lossy track above this is converted.</span></div>
+            <div class="adv-ctrl"><input type="number" id="adv-au-high" min="192" max="4000" step="32"><span class="adv-unit">kbps</span></div>
+          </div>
+          <div class="adv-row adv-sub">
+            <div class="adv-lab"><b>Added stereo track</b>
+              <span>Bitrate of the universal AAC stereo track, and whether it comes first and plays by default.</span></div>
+            <div class="adv-ctrl"><input type="number" id="adv-au-add-kbps" min="96" max="320" step="16"><span class="adv-unit">kbps</span>
+              <select id="adv-au-first"><option value="0">second</option><option value="1">first, default</option></select></div>
+          </div>
+          <div class="adv-row adv-sub">
+            <div class="adv-lab"><b>7.1 tracks</b>
+              <span>Dolby Digital has no 7.1, so by default these are left as they are.</span></div>
+            <div class="adv-ctrl"><select id="adv-au-71"><option value="1">keep</option><option value="0">convert</option></select></div>
           </div>
         </div>
       </section>
@@ -3822,6 +3859,17 @@ const M = [
       {k:'Custom height', preset:'custom', recap:'Cap the height at a size you set', tag:'Set your own vertical size', name:'Custom height cap',
        t:'Set the maximum size in pixels of the frame\'s shorter side — the number in 1080p / 720p. For landscape video that is the height; a portrait clip is capped across its width. The aspect ratio is kept and nothing is upscaled.', m:[8,9,8,9], hot:0},
     ]},
+  { id:'audio', short:'AUDIO',
+    title:'What should happen to large soundtracks?',
+    sub:'Some films carry soundtracks several times larger than they need to be — lossless Blu-ray tracks run at 3,000–5,000 kbps and plain DTS at about 1,500 kbps. Converting them frees real space and leaves the picture untouched. Dolby Digital, Dolby Digital Plus and AAC tracks are already compact and are never touched. Every format and bitrate here can be changed in Settings → Audio.',
+    opts:[
+      {k:'Passthrough all audio', recap:'Every soundtrack copied as it is', tag:'No change', name:'Passthrough all audio',
+       t:'Every audio track is copied unchanged. A track an MP4 cannot hold (DTS, TrueHD) is still converted when a file becomes MP4, to Dolby Digital 5.1 at 640 kbps; under Auto the file is kept as MKV instead.', m:[3,6,10,10], hot:0},
+      {k:'Convert lossless audio', recap:'Lossless soundtracks to Dolby Digital 5.1 640 kbps · stereo to AAC 192 kbps', tag:'Default', name:'Convert lossless audio',
+       t:'Lossless soundtracks (TrueHD, DTS-HD Master Audio, PCM and FLAC, typically 3,000–5,000 kbps) become Dolby Digital 5.1 at 640 kbps, which every receiver, soundbar and TV plays, including over optical; stereo ones become AAC at 192 kbps. It is the first lossy step for those tracks, so the original is archived even when your destination deletes originals. 7.1 tracks are kept.', m:[6,9,8,9], hot:1},
+      {k:'Convert high-bitrate audio', recap:'Also lossy soundtracks over 640 kbps', tag:'Most space', name:'Convert high-bitrate audio',
+       t:'Everything the option above converts, plus lossy tracks over 640 kbps, mainly plain DTS at about 1,500 kbps, to the same formats. For those it is a second lossy generation. Splash (1984): DTS 5.1 at 1,536 kbps becomes 640 kbps, 0.74 GB of an 8.22 GB file.', m:[8,9,7,9], hot:0},
+    ]},
   { id:'saving', short:'SAVING',
     title:'How much smaller must a file get to be worth it?',
     sub:'Your call — the tool has no view on it. We predict the file size of each file according to your quality and codec choice BEFORE encoding starts. A file that won\'t clear your savings expectation is skipped rather than discovered an hour later. We also check the final file to ensure original files are only replaced if it\'s worth it, allowing a margin equal to the Re-encode tolerance (10% by default): at a 25% bar, a file that comes out 22.5% smaller is kept. If we are just doing a lossless conversion, those files will always be the same size.',
@@ -4441,6 +4489,7 @@ function render(){
   renderDestExtra();
   renderResizeExtra();
   renderSavingExtra();
+  renderAudioExtra();
   renderIgnoreExtra();
   renderPreviewCodecNote();
   drawRegions(); drawEstimate();
@@ -4543,6 +4592,32 @@ function renderResizeExtra(){
     if(window.advPush) advPush();
     syncResizeHeight();     // a typed number IS the cap when Custom is the choice
   };
+}
+// ── AUDIO inline extra (Simon, 28 Oct) ───────────────────────────────────────
+// The universal stereo track toggle (ADV.audioAddStereo, read by the engine's
+// _apply_advanced) and, once the library is measured, its soundtracks by main
+// codec with what this run does to them — the engine's table (estimate →
+// audio_table, from audioplan), never worked out here.
+function renderAudioExtra(){
+  const el=$('#audio-extra'); if(!el) return;
+  const q=M[step];
+  if(!q || q.id!=='audio'){ el.hidden=true; el.innerHTML=''; return; }
+  const est=window.__vtcLastEst, tbl=(est && est.audio_table) || [];
+  const gb=b=>(b/1e9).toFixed(b>=1e11?0:1)+' GB';
+  el.hidden=false;
+  el.innerHTML =
+    `<label class="de-row au-stereo"><input type="checkbox" id="au-stereo"${ADV.audioAddStereo?' checked':''}>`
+    + `<span><b>Add a stereo track every device plays</b> · AAC 2.0 at ${ADV.audioAddStereoKbps||192} kbps, after the main track, labelled Stereo. Adds about 0.17 GB to a 2-hour film.</span></label>`
+    + (tbl.length
+      ? `<table class="tbl au-tbl"><thead><tr><th>Main track</th><th class="num">Files</th><th class="num">Audio</th><th class="num">Share of file</th><th>This run</th></tr></thead><tbody>`
+        + tbl.map(r=>`<tr><td>${r.codec}</td><td class="num">${r.files.toLocaleString()}</td><td class="num">${gb(r.audio_bytes)}</td>`
+          + `<td class="num">${r.bytes?Math.round(r.audio_bytes/r.bytes*100):0}%</td>`
+          + `<td>${r.converted ? (r.converted===r.files?'converted':`${r.converted.toLocaleString()} converted`) : 'kept'}</td></tr>`).join('')
+        + `</tbody></table>`
+        + (est.audio_files ? `<div class="de-hint">${est.audio_files.toLocaleString()} file${est.audio_files===1?'':'s'} whose picture is already at your tier get the soundtrack only (picture copied): about ${gb(est.audio_saved_bytes)} back.</div>` : '')
+      : `<div class="de-hint">The library's soundtracks are listed here once it has been measured.</div>`);
+  const cb=$('#au-stereo');
+  if(cb) cb.onchange=()=>{ ADV.audioAddStereo=cb.checked; if(window.advPush) advPush(); drawEstimate(); };
 }
 // ── SAVING inline extra ─────────────────────────────────────────────────────
 // Custom ("preset:'custom'") reveals one box for the percentage. It lives in
@@ -4925,6 +5000,8 @@ const ADV_DEFAULTS = { format:'convert', subKinds:['normal','forced','hoh'], sub
   floor:1500, tol:10, hevcHd:0.60, hevc4k:0.50, hevc8k:0.45,
   av1Hd:0.45, av1_4k:0.38, av1_8k:0.34,
   container:'auto', audio:'passthrough', abStereo:256, abMulti:448,
+  audioSurroundCodec:'ac3', audioSurroundKbps:640, audioStereoKbps:192, audioHighKbps:640,
+  audioAddStereo:false, audioAddStereoKbps:192, audioStereoFirst:false, audioKeep71:true,
   imageSubs:true, keepMkvAudio:true, forceMkvSubs:false, jobs:1, ledger:true,
   bpp:Object.assign({}, BPP_DEFAULTS),
   // Ignore rules. '' means the rule is off (not 0 — zero is a real size).
@@ -5286,8 +5363,13 @@ function advToForm(){                                  // ADV -> controls
    ['#adv-hevc-4k','hevc4k'],['#adv-hevc-8k','hevc8k'],
    ['#adv-av1-hd','av1Hd'],['#adv-av1-4k','av1_4k'],['#adv-av1-8k','av1_8k'],
    ['#adv-ab-stereo','abStereo'],
-   ['#adv-ab-multi','abMulti'],['#adv-jobs','jobs']
+   ['#adv-ab-multi','abMulti'],['#adv-jobs','jobs'],
+   ['#adv-au-surround-kbps','audioSurroundKbps'],['#adv-au-stereo-kbps','audioStereoKbps'],
+   ['#adv-au-high','audioHighKbps'],['#adv-au-add-kbps','audioAddStereoKbps']
   ].forEach(([id,key])=>{ const el=$(id); if(el) el.value=ADV[key]; });
+  if($('#adv-au-surround')) $('#adv-au-surround').value = ADV.audioSurroundCodec||'ac3';
+  if($('#adv-au-first')) $('#adv-au-first').value = ADV.audioStereoFirst ? '1' : '0';
+  if($('#adv-au-71')) $('#adv-au-71').value = (ADV.audioKeep71===false) ? '0' : '1';
   $('#adv-audio').value = ADV.audio;
   $('#adv-subs-langs').value = (ADV.subLangs||[]).join(', ');
   $('#adv-subs-kinds').querySelectorAll('.adv-chk').forEach(b=>{
@@ -5355,6 +5437,13 @@ function advBind(){                                    // controls -> ADV
   num('#adv-ab-stereo','abStereo',{min:64,max:640});
   num('#adv-ab-multi','abMulti',{min:128,max:1024});
   num('#adv-jobs','jobs',{min:1,max:16});
+  num('#adv-au-surround-kbps','audioSurroundKbps',{min:192,max:1536});
+  num('#adv-au-stereo-kbps','audioStereoKbps',{min:96,max:320});
+  num('#adv-au-high','audioHighKbps',{min:192,max:4000});
+  num('#adv-au-add-kbps','audioAddStereoKbps',{min:96,max:320});
+  $('#adv-au-surround').onchange=e=>{ ADV.audioSurroundCodec=e.target.value; advPush(); };
+  $('#adv-au-first').onchange=e=>{ ADV.audioStereoFirst=(e.target.value==='1'); advPush(); };
+  $('#adv-au-71').onchange=e=>{ ADV.audioKeep71=(e.target.value==='1'); advPush(); };
   $('#adv-audio').onchange=e=>{ ADV.audio=e.target.value; advApplyAudioContext(); advPush(); };
   $('#adv-subs-langs').oninput=e=>{
     ADV.subLangs = e.target.value.split(',').map(s=>s.trim()).filter(Boolean);
@@ -6976,6 +7065,7 @@ function confirmWork(){
           + `<b>${bytesStr(e.work_out_bytes)}</b> — recovering roughly <b>${bytesStr(e.work_saved_bytes)}</b> `
           + `(−${e.work_saved_pct}% of what is touched).<br>`
           + `The other ${left.toLocaleString()} are left exactly as they are; the run log says why for each one.</span>`
+          + (e.audio_files ? `<span class="c-space">${e.audio_files.toLocaleString()} more file${e.audio_files===1?'':'s'} get the soundtrack only, picture copied: about <b>${bytesStr(e.audio_saved_bytes)}</b> back.</span>` : '')
           + confirmSpaceLine(e.space);
         if(autoStart){ $('#c-go').textContent='Starting…'; $('#c-go').disabled=true; setTimeout(()=>window.runNow(), 600); }
       }).catch(()=>{ el.hidden = true; CONFIRM_AUTO = false; confirmGoReady(); $('#c-go').disabled = false; });
