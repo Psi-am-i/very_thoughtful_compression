@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-10-28 (Scout)
 **Branch:** `ui-refinements`. Not pushed to GitHub; synced with `hub`.
-**Installed app:** `/Applications/Very Thoughtful Compression.app`, v1.5.0 (version not bumped), built and installed 2026-10-28 from `d8ff1fb`. Every item below marked "built 28 Oct" is in it.
+**Installed app:** `/Applications/Very Thoughtful Compression.app`, v1.5.0 (version not bumped), built and installed 2026-10-28 from `a1c2c2f`. Every item below marked "built 28 Oct" is in it.
 
 This file is the single to-do list. The detailed test steps stay in `docs/TEST-PLAN.md`, accepted-but-unbuilt ideas in `docs/FUTURE-VERSIONS.md`, and the tip-jar plan in `docs/PAYMENTS-TODO.md`. Items here point to those rather than repeat them.
 
@@ -10,7 +10,7 @@ This file is the single to-do list. The detailed test steps stay in `docs/TEST-P
 
 ## Next tasks
 
-0. **Utilities report fix (28 Oct): check in the real app (built).** Re-run Faststart on Beast Movies, tick a few, Fix selected: unticked flagged files should read "left alone · not selected", the saved report should start "Tool: Faststart · container …" and count "Fixed / left alone / needs a look". The 755 not-selected files are still there to fix. Splash MKV → MP4 now converts (SRT becomes mov_text; checked on a 30 s cut). ASS/SSA subtitles now convert to mov_text for To MP4 (styling lost; Simon's call 28 Oct); picture subtitles (PGS, VobSub) are still refused. The refusal shows at fix time only: `scan_faststart` sets `blocks_mp4` but the webapp scan worker never passes it to the page (pre-existing gap), so the row is not marked before Fix selected.
+0. **Utilities report fix (28 Oct): check in the real app (built).** Re-run Faststart on Beast Movies, tick a few, Fix selected: unticked flagged files should read "left alone · not selected", the saved report should start "Tool: Faststart · container …" and count "Fixed / left alone / needs a look". The 755 not-selected files are still there to fix. Splash MKV → MP4 now converts (SRT becomes mov_text; checked on a 30 s cut). ASS/SSA subtitles now convert to mov_text for To MP4 (styling lost; Simon's call 28 Oct); picture subtitles (PGS, VobSub) are still refused. Checked 28 Oct on the real engine (cuts of Splash, Paddington 2, Leon, King of New York, Uncut Gems and an ASS file) with the results rendered through the real report: 'not selected, so not changed', 'Tool: Faststart · container mp4', and converted rows name the subtitle conversion ('ASS subtitles converted (styling dropped, every line kept)'). The window itself not yet driven: no desktop control in that session. The refusal shows at fix time only: `scan_faststart` sets `blocks_mp4` but the webapp scan worker never passes it to the page (pre-existing gap), so the row is not marked before Fix selected.
 1. **Real-app check of the progress window** on a folder with remuxes and jobs = 2: counter counts remuxes, finished rows turn to done, percentages climb instead of sitting at 0%.
 2. **Remux ETA (28 Oct, `32be5d3`, built 28 Oct):** priced by size at the rate the route (source volume → destination volume, jobs) managed on earlier runs; an unmeasured route keeps the flat 10 s until its first remux is timed. Check after the build: the second Beast run's ETA should price remuxes in minutes.
 3. **Confirm free-space line (28 Oct, `024c922`, built 28 Oct):** destination and local scratch free space against the largest output; names the file and says the run will pause if short. Scout's scratch had 50 GB free on 28 Oct.
