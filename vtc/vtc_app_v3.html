@@ -5546,8 +5546,12 @@ const swSize = b => b>=1e9 ? (b/1e9).toFixed(2)+' GB' : (b/1e6).toFixed(0)+' MB'
 // encoder is really a pixels-per-second machine and 4K costs about 4x 1080p.
 // This number is quoted BEFORE the run, so unlike the live ETA it never gets
 // to correct itself: it has to be honest up front, not merely pessimistic.
+// Per-file seconds come from the engine (reencode_candidates: hw_secs / sw_secs, from
+// this machine's measured rate, frame rate and size cap included). The constants are
+// the standalone mock's fallback only, for rows that carry no engine figure.
 const HW_SPEED = 6.0, SW_SPEED = 0.82, PX_1080P = 1920*1080;
-const swSecs = (r, speed) => (r.dur||0) / (speed * (r.px ? PX_1080P/r.px : 1));
+const swSecs = (r, speed) => (speed===SW_SPEED ? r.sw_secs : r.hw_secs)
+  ?? (r.dur||0) / (speed * (r.px ? PX_1080P/r.px : 1));
 function swHuman(sec){
   sec = Math.max(0, Math.round(sec));
   const h = Math.floor(sec/3600), m = Math.round((sec%3600)/60);
@@ -5583,8 +5587,10 @@ function swFoot(){
   const foot = $('#sw-foot'); if(!foot) return;
   const picked = SW.rows.filter(r=>SW.picked.has(r.path));
   const rest = SW.rows.filter(r=>!SW.picked.has(r.path));
-  const hw = rest.reduce((s,r)=>s + swSecs(r, HW_SPEED), 0);
-  const sw = picked.reduce((s,r)=>s + swSecs(r, SW_SPEED), 0);
+  // Wall clock for the batch: per-stream seconds summed, divided by parallel jobs.
+  const jobs = Math.max(1, SW.jobs||1);
+  const hw = rest.reduce((s,r)=>s + swSecs(r, HW_SPEED), 0) / jobs;
+  const sw = picked.reduce((s,r)=>s + swSecs(r, SW_SPEED), 0) / jobs;
   foot.innerHTML = `<b>${picked.length}</b> of ${SW.rows.length} to software`
     + (SW.rows.length ? ` · about ${swHuman(hw+sw)} in total`
         + (picked.length ? ` (${swHuman(sw)} of it software)` : '') : '');
@@ -5602,7 +5608,7 @@ function swOpen(){
       Object.assign({adv: window.ADV||{}, outputDir: window.__outputDir||''}, answers)))
     .then(r=>{
       if(!r || r.error) return;
-      SW.rows = r.files || []; SW.measured = !!r.measured;
+      SW.rows = r.files || []; SW.measured = !!r.measured; SW.jobs = r.jobs || 1;
       // Drop any pick that is no longer a candidate (settings changed under it),
       // so a stale tick can't quietly force software on a file we won't touch.
       const live = new Set(SW.rows.map(x=>x.path));

@@ -121,3 +121,33 @@ def test_retuned_tier_shows_in_its_label():
     a = api.tier_summary({"bpp": {"EXCELLENT": 0.2}})["tiers"]["EXCELLENT"]
     # target_kbps is a whole number of kbps: 0.2 × 1920 × 1080 × 24 = 9,953 kbps.
     assert a["score"] == 200 and a["h264"] == round(int(0.2 * 1920 * 1080 * 24 / 1000) / 1000, 2)
+
+
+# ── the page must not re-derive engine numbers ───────────────────────────────
+HTML = Path(__file__).resolve().parent.parent / "vtc" / "vtc_app_v3.html"
+# Arithmetic that re-implements the engine's pricing: frame-size products, the
+# frame-rate curve's exponent, and codec factors applied to a rate.
+_PRICING = [r"1920\s*\*\s*1080", r"0\.322", r"\*\s*\(?\s*\(?window\.ADV\s*&&\s*ADV\.hevcHd"]
+
+
+def test_page_pricing_arithmetic_lives_only_in_mock_code():
+    """Every number the page shows about a tier, a file or a time comes from the
+    engine. The standalone mock (no engine) keeps a fallback; any such line must sit
+    within 30 lines below a comment naming the mock, so a new re-derivation in live
+    code fails here (28 Oct: one tier read three different Mbps figures)."""
+    import re
+    lines = HTML.read_text(encoding="utf-8").splitlines()
+    bad = []
+    for n, line in enumerate(lines):
+        if any(re.search(p, line) for p in _PRICING):
+            window = "\n".join(lines[max(0, n - 30):n + 1]).lower()
+            if "mock" not in window:
+                bad.append(f"{n + 1}: {line.strip()[:100]}")
+    assert not bad, "pricing arithmetic outside mock code:\n" + "\n".join(bad)
+
+
+def test_page_default_densities_are_the_engines():
+    import re
+    m = re.search(r"const BPP_DEFAULTS = \{([^}]*)\}", HTML.read_text(encoding="utf-8"))
+    page = {k: float(v) for k, v in re.findall(r"(\w+):([\d.]+)", m.group(1))}
+    assert page == {t.name: pytest.approx(t.bpp, abs=1e-4) for t in Tier}

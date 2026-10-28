@@ -315,6 +315,9 @@ _TIERS = [Tier.OK, Tier.GOOD, Tier.EXCELLENT, Tier.STELLAR, Tier.INSANE]
 _QUEUE_CHUNK = 2000
 _QUEUE_MAX = 50_000                     # backstop for an absurd library
 _PX_1080P = 1920 * 1080                 # the frame the encoder speeds are quoted at
+# ×realtime at 1080p30 when nothing has been measured on this machine (M-series
+# hardware 6.0×, libx264/x265 preset medium 0.82×). Only Api.rate_for reads these.
+_FALLBACK_SPEED = {"hw": 6.0, "sw": 0.82}
 _SAVING = [0.15, 0.25, 0.40]
 # Index 3 is "Custom", whose percentage lives in ADV.savingCustom. Keep in step with
 # the `saving` question's `opts` order in vtc_app_v3.html.
@@ -2182,6 +2185,22 @@ class Api:
                     return v, label
         return None, ""
 
+    def rate_for(self, config: RunConfig, software: bool = False) -> tuple[float, str]:
+        """Output pixel-frames per second for one encode stream on this machine, on
+        the hardware or software path, and where the figure came from. THE rate every
+        time estimate uses (run clock, software picker, modern review): measured if
+        anything has been, else the built-in figure, labelled as such.
+
+        Convention: the rate is PER STREAM at config.jobs concurrency. A file's time
+        is plan_file(...).work / rate; a batch's wall clock is the sum ÷ jobs.
+        """
+        cfg = replace(config, encoder=Encoder.SOFTWARE) if software else config
+        rate, src = self._encode_rate(cfg)
+        if rate:
+            return rate, src
+        hw = (not software) and bool(encode.select_hw_encoder(cfg))
+        return _FALLBACK_SPEED["hw" if hw else "sw"] * _PX_1080P * 30.0, "a built-in figure"
+
     # -- projected estimate (real plan arithmetic on probed files) --------------
     def estimate(self, answers: dict):
         if self._src is None:
@@ -2294,6 +2313,8 @@ class Api:
         except ValueError as e:
             return {"error": str(e)}
         config = self._with_modern_shortlist(config)
+        hw_rate, _ = self.rate_for(config, software=False)
+        sw_rate, sw_from = self.rate_for(config, software=True)
         rows = []
         # Same rows as the estimate: the saving shown is predict_output_bytes on the
         # whole file (audio included), and a discarded trial is not offered.
@@ -2302,7 +2323,12 @@ class Api:
                 continue
             info, size = r.info, r.size
             saving = (r.saved / size) if size else 0.0
+            work = r.work
             rows.append({
+                # Seconds for this file on each path, per stream (rate_for); the page
+                # sums them and divides by jobs, never computing a time itself.
+                "hw_secs": (work / hw_rate) if work and hw_rate else 0.0,
+                "sw_secs": (work / sw_rate) if work and sw_rate else 0.0,
                 "path": str(info.path.resolve()),
                 "name": info.path.name,
                 "bytes": size,
@@ -2313,7 +2339,7 @@ class Api:
             })
         rows.sort(key=lambda r: r["bytes"], reverse=True)
         return {"files": rows, "measured": self._probed_for == self._src,
-                "total": len(rows)}
+                "total": len(rows), "jobs": max(1, config.jobs), "rate_from": sw_from}
 
     # -- the run: stream each file's result back, then a summary ----------------
     def tier_summary(self, adv: dict | None = None):
@@ -2703,14 +2729,10 @@ class Api:
         # busier machine, or harder content. Every run now records its own rate
         # (see _observed_rate), so from the second run on the clock is calibrated
         # to this machine rather than to mine.
-        rate, rate_from = self._encode_rate(config)
-        if not rate:
-            # Convert the fallback into the same unit. The constants were quoted
-            # "×realtime at 1080p" without an fps, so they are read at the model's
-            # reference 30 — which one real run then replaces outright.
-            rate = enc_speed * _PX_1080P * 30.0
-        else:
-            log.info("run estimate calibrated from %s (%.3g pixel-frames/s)", rate_from, rate)
+        # One rate helper for every time estimate (rate_for): measured, else built-in.
+        rate, rate_from = self.rate_for(config)
+        sw_rate, _ = self.rate_for(config, software=True)
+        log.info("run estimate rate from %s (%.3g pixel-frames/s)", rate_from, rate)
         probe_by_path = {info.path: info for info, _ in self._probes}
         size_by_path = {info.path: size for info, size in self._probes}
         # A remux is priced by its size at the rate this route has managed before
@@ -2762,7 +2784,7 @@ class Api:
                 # hardware run, and it dominates the clock when it is. The ratio
                 # between the two constants still holds when the rate itself is
                 # measured, since a measurement is taken on one path or the other.
-                r = rate * (SW_SPEED / enc_speed) if config.forces_software(info.path) else rate
+                r = sw_rate if config.forces_software(info.path) else rate
                 secs = (row.work / r) if row.work > 0 and r > 0 else 0.0
                 if secs > 0:
                     return secs
