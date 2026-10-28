@@ -68,7 +68,7 @@ setTimeout(() => {
   // for BOTH codecs — no 4K/60fps brackets, no math notation (that's in About).
   const note = d.querySelector('[data-bpp-note="EXCELLENT"]').textContent;
   check('...and the row states the bitrate at the fps anchor',
-        /Mbps at 1080p24/.test(note), true);
+        /Mbps/.test(note) && /hardware, at 1080p24/.test(note), true);
   check('...for both codecs', /H\.264/.test(note) && /H\.265/.test(note), true);
   // The FLOW states density only. A bitrate there is true at exactly one
   // resolution and frame rate, so it is the misleading half of the story —

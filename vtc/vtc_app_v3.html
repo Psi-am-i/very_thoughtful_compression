@@ -2318,10 +2318,10 @@ body{
             <div class="ref-block">
               <div class="a-h">Quality tiers</div>
               <table class="tbl">
-                <thead><tr><th>Tier</th><th class="num">Score*</th><th class="num">H.264</th><th class="num">H.265</th><th>What it's for</th></tr></thead>
+                <thead><tr><th>Tier</th><th class="num">Score*</th><th class="num">H.264</th><th class="num">H.265 sw · hw</th><th>What it's for</th></tr></thead>
                 <tbody id="a-tiers-body"></tbody>
               </table>
-              <div class="ref-n"><b>*&nbsp;Score</b> — the tier's H.264 bits-per-pixel-per-frame&nbsp;× 1000. Every other codec's target is derived from it by the relative compression strength between them. The <b>H.264</b> and <b>H.265</b> columns are Mbps at 1080p30 — the density's <em>reference</em>, not a figure any file receives: each file re-derives its own target from its real pixels and frame rate. Pixels multiply straight in (4K ~4×), but frame rate is priced on a measured curve, because a frame costs <em>more</em> bits at a lower frame rate — so 60fps is ~1.25×, not ~2×, and a real 1080p30 file lands at ~86% of the column (a 1080p24 file at ~80%). Floor 1500 kbps; never above the source.</div>
+              <div class="ref-n"><b>*&nbsp;Score</b> — the tier's H.264 bits-per-pixel-per-frame&nbsp;× 1000. Every other codec's target is derived from it by the relative compression strength between them. The <b>H.264</b> and <b>H.265</b> columns are the target in Mbps for a 1080p24 file, worked out by the same calculation a run uses (H.265 in software, then hardware, which is given more). Other files re-derive their own: pixels multiply straight in (4K ~4×), and frame rate is priced on a measured curve, because a frame costs <em>more</em> bits at a lower frame rate, so 60fps is ~1.34× the 24fps figure, not 2.5×. Floor 1500 kbps; never above the source.</div>
               <div class="ref-n" style="margin-top:8px">These are the shipped defaults — retune any tier in <b>Settings → Quality tiers</b> and this table shows your values. A source already at or under a tier's density is already efficient and barely shrinks; the number to watch is your source's own score, shown under each preview.</div>
             </div>
           </div>
@@ -4492,16 +4492,9 @@ function renderDestExtra(){
 // Keep in step with _RESIZE_HEIGHTS in webapp.py — the engine maps the same answer.
 const RESIZE_HEIGHTS = [0, 2160, 1440, 1080, 720];
 
-// How the engine prices frame rate — model.py's FPS_PRICE_ANCHOR / FPS_PRICE_EXPONENT.
-// A frame costs MORE bits at a lower frame rate (bigger gaps between frames, larger
-// residuals), so the target is not linear in fps: doubling the frame rate multiplies
-// it by about 1.25, not 2. Mirrored here so every figure this file quotes is derived
-// from the same curve the run will use — a hardcoded "60fps ~2x" is how this text
-// drifted from the engine in the first place. KEEP IN STEP WITH model.py.
-const FPS_ANCHOR = 24, FPS_EXP = 0.322;
-const pricedFps = f => FPS_ANCHOR * Math.pow(f / FPS_ANCHOR, FPS_EXP);
-// What a file at `f` fps actually receives, against the density quoted at 1080p30.
-const fpsShare = f => pricedFps(f) / 30;
+// The frame rate tier labels are quoted at (pipeline.TIER_REF). Used only by the
+// standalone mock's fallback below; in the app every tier figure comes from the engine.
+const FPS_ANCHOR = 24;
 function resizeHeight(){
   const i = answers.resize;
   if(i===undefined) return 0;
@@ -4876,17 +4869,30 @@ const TIER_LABEL = { OK:'OK', GOOD:'Good', EXCELLENT:'Excellent', STELLAR:'Stell
 // from it. H.264 @1080p30 anchors = 6.0 / 8.0 / 10.5 / 13.0 / 15.5 Mbps (must match
 // Tier in model.py). "Reset tiers" restores exactly these.
 const BPP_DEFAULTS = { OK:0.09645, GOOD:0.1286, EXCELLENT:0.1688, STELLAR:0.2090, INSANE:0.2492 };
-// One source of truth for every tier number the UI shows. A tier IS its H.264 bpp;
-// the score is that bpp ×1000 (a readable integer), the H.264 Mbps is the bpp at
-// 1080p30, and H.265 is that × the HEVC-HD factor. Reads the LIVE value from ADV.bpp,
-// so a tier the user retuned in Advanced shows their number everywhere — the flow tag,
-// the recap, and the About table — never a stale constant.
-const _REF_PX_FPS = 1920 * 1080 * 30;
+// Every tier number the UI shows comes from the engine (api.tier_summary →
+// pipeline.tier_rates): Mbps at 1080p24, priced by the run's own target calculation,
+// under the live Advanced settings. Refreshed whenever those change. Until 28 Oct the
+// page did its own arithmetic and one tier read 6.3, 4.9 and 6.72 Mbps H.265 in three
+// places.
+let TIER_SUM = null;
+function tierSummaryRefresh(){
+  const api = window.pywebview && window.pywebview.api;
+  if(!(api && api.tier_summary)) return;
+  Promise.resolve(api.tier_summary(window.ADV||{})).then(r=>{
+    if(!r || !r.tiers) return;
+    TIER_SUM = r.tiers;
+    if(document.getElementById('a-tiers-body')) renderAboutTiers();
+    advBppRender();
+  }).catch(()=>{});
+}
 function tierNums(k){
+  const t = TIER_SUM && TIER_SUM[k];
+  if(t) return { bpp:t.bpp, score:t.score, h264:t.h264, h265sw:t.h265_sw, h265hw:t.h265_hw, av1:t.av1 };
+  // ── standalone mock only (no engine to ask): the same shape, at 1080p24 ──
   const bpp = (window.ADV && ADV.bpp && ADV.bpp[k]) || BPP_DEFAULTS[k] || 0;
-  const h264 = bpp * _REF_PX_FPS / 1e6;
-  const h265 = h264 * ((window.ADV && ADV.hevcHd) || 0.60);
-  return { bpp, score: Math.round(bpp * 1000), h264, h265 };
+  const h264 = bpp * 1920 * 1080 * FPS_ANCHOR / 1e6;
+  const sw = (window.ADV && ADV.hevcHd) || 0.60;
+  return { bpp, score: Math.round(bpp * 1000), h264, h265sw: h264*sw, h265hw: h264*sw*4/3, av1: h264*0.45 };
 }
 // Short, accurate tier descriptions for the About table — Excellent (not Good) is the
 // Netflix rung, matching the quality picker in the flow.
@@ -4902,7 +4908,7 @@ function renderAboutTiers(){
   tb.innerHTML = TIER_ORDER.map(k=>{
     const n = tierNums(k), hl = k==='EXCELLENT' ? ' class="hl"' : '';
     return `<tr${hl}><td>${TIER_LABEL[k]}</td><td class="num">${n.score}</td>`
-      + `<td class="num">${n.h264.toFixed(1)}</td><td class="num">${n.h265.toFixed(1)}</td>`
+      + `<td class="num">${n.h264.toFixed(1)}</td><td class="num">${n.h265sw.toFixed(1)} · ${n.h265hw.toFixed(1)}</td>`
       + `<td>${TIER_ABOUT[k]}${k==='EXCELLENT'?' · default':''}</td></tr>`;
   }).join('');
 }
@@ -5020,20 +5026,14 @@ const qNum = b => String(Math.round(b*1000));
 // for the codec you picked, is this many Mbps at the reference — and frame rate is
 // then priced on a curve, not multiplied in. Everywhere else says BPP alone, because
 // a bitrate quoted without its resolution and frame rate is the misleading half.
-function advBppImplication(v){
-  // A plain, concrete read of the density: what it costs in each codec at a common
-  // reference. No 4K/60fps brackets, no math notation — the full model lives behind
-  // "Learn more". The box holds the H.264 bpp; H.265 is derived.
-  //
-  // Quoted at the ANCHOR (1080p24), not at 1080p30. The tier's density is DEFINED at
-  // 1080p30, but frame rate is priced as 24*(fps/24)**0.322, so a 1080p30 file
-  // receives only ~86% of the 30fps figure while a 1080p24 file receives exactly the
-  // anchor one. Quoting a number no file actually gets is how the old copy misled.
-  const mpixAnchor = 1920*1080*FPS_ANCHOR/1e6;     // Mpix/s at the fps anchor
-  const hHd = ADV.hevcHd || 0.60;
-  return `quality ${qNum(v)} · H.264 ${(v*mpixAnchor).toFixed(1)} Mbps · H.265 ${(v*hHd*mpixAnchor).toFixed(1)} Mbps at 1080p24`;
+function advBppImplication(k){
+  // What the tier costs at 1080p24, from the engine (tierNums → pipeline.tier_rates).
+  const n = tierNums(k);
+  return `quality ${n.score} · H.264 ${n.h264.toFixed(1)} Mbps · H.265 ${n.h265sw.toFixed(1)} software, ${n.h265hw.toFixed(1)} hardware, at 1080p24`;
 }
-function advBppNotes(){
+// Repaint now (with the last engine figures), and ask the engine for fresh ones.
+function advBppNotes(){ advBppRender(); tierSummaryRefresh(); }
+function advBppRender(){
   // The densest tier fills the ladder; every other rung's bar is its share of that,
   // so the five bars are a visual ordering you can read at a glance.
   const ref = Math.max(...TIER_ORDER.map(k=>ADV.bpp[k]||0), 1e-6);
@@ -5044,7 +5044,7 @@ function advBppNotes(){
     const changed = Math.abs(v-def) > 1e-9;
     if(bar) bar.style.setProperty('--fill', (v/ref*100).toFixed(1));
     if(el){
-      el.textContent = advBppImplication(v) + (changed ? ` · default ${fmtBpp(def)} bpp` : '');
+      el.textContent = advBppImplication(k) + (changed ? ` · default ${fmtBpp(def)} bpp` : '');
       el.classList.toggle('changed', changed);
     }
   });

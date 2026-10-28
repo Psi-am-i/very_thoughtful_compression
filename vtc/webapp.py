@@ -627,6 +627,8 @@ _BRIDGE_JS = r"""
   // Check the machine's real hardware ability ON LOAD and make the ENCODER
   // question tell the truth — disable Hardware if nothing works here, else name
   // the actual encoder (videotoolbox / nvenc / qsv / amf).
+  // Tier labels: the engine's figures from the start (tierNums / pipeline.tier_rates).
+  try { if(typeof tierSummaryRefresh==='function') tierSummaryRefresh(); } catch(e){}
   api.hw_capabilities().then(cap=>{
     window.__vtcHW = cap;
     // Toolbar readout: real ffmpeg version + real hardware encoder for this machine.
@@ -2314,6 +2316,15 @@ class Api:
                 "total": len(rows)}
 
     # -- the run: stream each file's result back, then a summary ----------------
+    def tier_summary(self, adv: dict | None = None):
+        """Every tier's cost at the engine's reference frame (pipeline.tier_rates),
+        under the given Advanced settings (retuned densities, codec factors). The
+        page shows these and never re-derives them."""
+        cfg = RunConfig(src=self._src or Path.home(), ffmpeg=FFMPEG)
+        _apply_advanced(cfg, self._adv if adv is None else adv)
+        w, h, fps = pipeline.TIER_REF
+        return {"ref": f"{h}p{fps:g}", "tiers": {t.name: pipeline.tier_rates(cfg, t) for t in Tier}}
+
     def hw_capabilities(self):
         """What hardware encoding is actually available — probed on demand at load
         so the UI's encoder choice reflects this machine, not a guess."""

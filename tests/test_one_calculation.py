@@ -97,3 +97,27 @@ def test_estimate_picker_and_plan_agree_to_the_byte(hw, tmp_path):
 def replace_path(info, folder):
     from dataclasses import replace
     return replace(info, path=folder / info.path.name)
+
+
+def test_tier_labels_are_the_run_targets_at_the_reference_frame(hw):
+    """Every tier label (About table, Advanced editor, CLI) quotes pipeline.tier_rates,
+    which must equal what a run targets for a 1080p24 file in each path."""
+    api = webapp.Api()
+    api._adv = {}
+    tiers = api.tier_summary({})["tiers"]
+    ref = MediaInfo(path=LIB / "ref.mp4", ok=True, vcodec="h264", width=1920, height=1080,
+                    fps=24.0, duration=3600.0)
+    for qi, name in enumerate(["OK", "GOOD", "EXCELLENT", "STELLAR", "INSANE"]):
+        run_hw = _app("h265", qi)              # hardware resolved, as the run is
+        assert round(pipeline.file_target_kbps(run_hw, ref) / 1000, 2) == tiers[name]["h265_hw"]
+        sw = webapp.build_config(LIB, {"codec": 1, "quality": qi, "saving": 1, "encoder": 1,
+                                       "dest": 1, "adv": {}})
+        assert not sw.hardware
+        assert round(pipeline.file_target_kbps(sw, ref) / 1000, 2) == tiers[name]["h265_sw"]
+
+
+def test_retuned_tier_shows_in_its_label():
+    api = webapp.Api()
+    a = api.tier_summary({"bpp": {"EXCELLENT": 0.2}})["tiers"]["EXCELLENT"]
+    # target_kbps is a whole number of kbps: 0.2 × 1920 × 1080 × 24 = 9,953 kbps.
+    assert a["score"] == 200 and a["h264"] == round(int(0.2 * 1920 * 1080 * 24 / 1000) / 1000, 2)

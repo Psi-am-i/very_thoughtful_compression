@@ -20,7 +20,7 @@ from dataclasses import replace
 
 from . import __version__, pipeline, report
 from .config import AudioPolicy, Container, Encoder, OutputMode, RunConfig, SourceAction
-from .model import OutCodec, Tier, av1_factor, hevc_factor
+from .model import OutCodec, Tier
 from .pipeline import PlanRow
 from .report import human_bytes
 from .result import FileResult, Mode, Outcome
@@ -263,10 +263,12 @@ def interactive_config(src: Path | None) -> RunConfig:
         Tier.INSANE: "near-transparent for streaming sources",
     }
     _tiers = [Tier.OK, Tier.GOOD, Tier.EXCELLENT, Tier.STELLAR, Tier.INSANE]
+    _ref = RunConfig(src=src)               # the engine's figures, defaults in force
     tier = _tiers[_menu(
-        "Quality tier? (Mbps are a density, quoted H.264 @1080p30; scales with "
+        "Quality tier? (Mbps are a density, quoted at 1080p24; scales with "
         "resolution, and with frame rate on a measured curve)",
-        [f"{t.label:<9s} — ~{t.ref_mbps:.1f} Mbps ({_TIER_BLURB[t]})" for t in _tiers],
+        [f"{t.label:<9s} — H.264 {pipeline.tier_rates(_ref, t)['h264']:.1f} Mbps at 1080p24 "
+         f"({_TIER_BLURB[t]})" for t in _tiers],
         default=3) - 1]
 
     # Same choices as the app: 15 / 25 / 40 / Custom (1–90%).
@@ -328,16 +330,14 @@ def _ignore_line(cfg: RunConfig) -> list[str]:
 
 def _print_header(cfg: RunConfig, dry: bool = False) -> None:
     tier = cfg.tier
-    # A retuned tier is no longer described by its anchor, so derive the 1080p30
-    # reference Mbps back out of whatever density is actually in force.
     bpp = cfg.bpp_for()
-    ref_mbps = bpp * 1920 * 1080 * 30 / 1e6
     tuned = "" if abs(bpp - tier.bpp) < 1e-9 else f" [retuned to {bpp:.4f} bpp]"
-    h265 = ""
-    if cfg.out_codec is OutCodec.H265:
-        h265 = f"  (~{ref_mbps * hevc_factor(1920 * 1080, cfg.hevc_factors()):.1f} Mbps H.265 @1080p)"
-    elif cfg.out_codec is OutCodec.AV1:
-        h265 = f"  (~{ref_mbps * av1_factor(1920 * 1080, cfg.av1_factors()):.1f} Mbps AV1 @1080p)"
+    # The engine's own figures at its reference frame (pipeline.tier_rates), for the
+    # codec and encoder this run will actually use — never re-derived here.
+    rates = pipeline.tier_rates(cfg)
+    run_rate = {OutCodec.H264: ("H.264", rates["h264"]),
+                OutCodec.H265: ("H.265", rates["h265_hw" if cfg.hardware else "h265_sw"]),
+                OutCodec.AV1: ("AV1", rates["av1"])}[cfg.out_codec]
     out = str(cfg.output_dir) if cfg.output_mode is OutputMode.SEPARATE else "in place"
     banner = "DRY RUN — nothing will be encoded" if dry else None
     lines = [
@@ -345,13 +345,11 @@ def _print_header(cfg: RunConfig, dry: bool = False) -> None:
         *( [banner, ""] if banner else [] ),
         f"SRC:       {cfg.src}",
         f"CODEC:     {cfg.out_codec.value.upper()}",
-        # The Mbps is the tier's reference DENSITY, quoted at 1080p30 as it always has
-        # been — but a 1080p30 file no longer receives exactly it, because frame rate is
-        # priced on a measured curve rather than multiplied straight in (a frame costs
-        # more bits at a lower frame rate). Saying "scales with fps" would now overstate
-        # what happens: doubling the frame rate does not double the target.
-        f"TIER:      {tier.label} — density of {ref_mbps:.1f} Mbps H.264 @1080p30{h265}; "
-        f"scales with resolution, and with frame rate on a measured curve{tuned}",
+        # Quoted at 1080p24, where the frame-rate curve is anchored: a 1080p24 file
+        # receives exactly this; other frame sizes and rates re-derive their own.
+        f"TIER:      {tier.label} — {run_rate[0]} {run_rate[1]:.1f} Mbps at 1080p24"
+        f"{' (hardware)' if cfg.hardware else ''}; scales with resolution, and with "
+        f"frame rate on a measured curve{tuned}",
         # A frame-size cap silently rewrites what every target means, so it is
         # stated up front rather than left to be inferred from the results.
         *([f"FRAME:     capped at {cfg.max_short_edge}p on the short edge — aspect kept, "

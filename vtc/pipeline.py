@@ -732,6 +732,32 @@ def plan(config: RunConfig, probed=None, trials: "Ledger | None" = None) -> list
             for info in probe_many(config, iter_video_files(config))]
 
 
+# The reference every tier label is quoted at. 24 fps is where the frame-rate curve
+# is anchored (model.priced_fps), so a 1080p24 file receives exactly this figure.
+TIER_REF = (1920, 1080, 24.0)
+
+
+def tier_rates(config: RunConfig, tier=None) -> dict:
+    """What a tier costs, in Mbps at TIER_REF, per codec and encoder path — THE
+    numbers every tier label quotes (About table, Advanced editor, CLI header and
+    menu). Priced through file_target_kbps on a reference file, so a label cannot
+    disagree with what a run targets (28 Oct: the same tier read 6.3, 4.9 and 6.72
+    Mbps H.265 in three places)."""
+    tier = tier or config.tier
+    w, h, fps = TIER_REF
+    ref = MediaInfo(path=Path("reference.mp4"), ok=True, vcodec="h264", width=w, height=h,
+                    fps=fps, duration=3600.0)
+    def mbps(codec, hw):
+        c = with_hardware(replace(config, tier=tier, out_codec=codec, max_short_edge=0),
+                          "hw" if hw else None)
+        return round(file_target_kbps(c, ref) / 1000.0, 2)
+    bpp = config.bpp_for(tier)
+    return {"bpp": bpp, "score": round(bpp * 1000),
+            "h264": mbps(OutCodec.H264, False),
+            "h265_sw": mbps(OutCodec.H265, False), "h265_hw": mbps(OutCodec.H265, True),
+            "av1": mbps(OutCodec.AV1, False)}
+
+
 def resolve_encoder(config: RunConfig) -> RunConfig:
     """`config` with its encoder decided — hardware if this machine has one for the
     codec and the user allows it. Every front end must pass its config through
