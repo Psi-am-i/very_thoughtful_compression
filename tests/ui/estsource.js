@@ -98,9 +98,8 @@ setTimeout(async ()=>{
   w.eval(`step=${ai}; armed=null; render();`);
   const ax = w.document.querySelector('#audio-extra');
   ck('the step shows the stereo-track toggle', !!ax.querySelector('#au-stereo'), true);
-  ck('...and the engine table, DTS converted, AAC kept',
-     [...ax.querySelectorAll('.au-tbl tbody tr')].map(r=>[r.cells[0].textContent, r.cells[4].textContent]),
-     [['DTS','converted'],['AAC','kept']]);
+  ck('...and the engine summary, DTS converted, AAC kept',
+     /converts DTS in 153 files; AAC is kept\./.test(ax.textContent), true);
   ck('...and the audio-only count', /2 files whose picture is already at your tier/.test(ax.textContent), true);
   ax.querySelector('#au-stereo').click();
   ck('ticking the toggle sets the Advanced key the engine reads', w.eval('ADV.audioAddStereo'), true);

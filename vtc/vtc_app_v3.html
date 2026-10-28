@@ -1430,7 +1430,7 @@ body{
 .r-rev{display:inline-flex;gap:6px;margin-left:8px;flex:0 0 auto}
 .au-stereo{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
 .au-stereo input{margin-top:3px}
-.au-tbl{margin-top:8px;font-size:12px}
+.au-sum{margin-top:8px}
 .r-review-note{margin:10px 0 6px;padding:8px 12px;border-left:2px solid var(--warn-line);
   font-size:12.5px;line-height:1.45;color:var(--ink-2)}
 .r-review-note[hidden]{display:none}
@@ -4605,17 +4605,23 @@ function renderAudioExtra(){
   const est=window.__vtcLastEst, tbl=(est && est.audio_table) || [];
   const gb=b=>(b/1e9).toFixed(b>=1e11?0:1)+' GB';
   el.hidden=false;
+  // Two sentences, not a table: the step has a fixed height and a table scrolled
+  // out of sight. Same engine rows (estimate.audio_table), summarised.
+  const total=tbl.reduce((a,r)=>a+r.audio_bytes,0), lib=tbl.reduce((a,r)=>a+r.bytes,0);
+  const conv=tbl.filter(r=>r.converted), kept=tbl.filter(r=>!r.converted);
+  const summary = !tbl.length
+    ? `The library's soundtracks are summarised here once it has been measured.`
+    : `Audio is <b>${gb(total)}</b> of this library (${lib?Math.round(total/lib*100):0}%). `
+      + (conv.length
+         ? `This choice converts ${conv.map(r=>`${r.codec} in <b>${r.converted.toLocaleString()}</b> file${r.converted===1?'':'s'}`).join(', ')}`
+           + (kept.length ? `; ${kept.map(r=>r.codec).join(', ')} ${kept.length===1?'is':'are'} kept.` : '.')
+         : `Nothing is converted with this choice.`)
+      + (est.audio_files ? ` ${est.audio_files.toLocaleString()} file${est.audio_files===1?'':'s'} whose picture is already at your tier get the soundtrack only: about <b>${gb(est.audio_saved_bytes)}</b> back.` : '');
+  el.hidden=false;
   el.innerHTML =
-    `<label class="de-row au-stereo"><input type="checkbox" id="au-stereo"${ADV.audioAddStereo?' checked':''}>`
+    `<label class="au-stereo"><input type="checkbox" id="au-stereo"${ADV.audioAddStereo?' checked':''}>`
     + `<span><b>Add a stereo track every device plays</b> · AAC 2.0 at ${ADV.audioAddStereoKbps||192} kbps, after the main track, labelled Stereo. Adds about 0.17 GB to a 2-hour film.</span></label>`
-    + (tbl.length
-      ? `<table class="tbl au-tbl"><thead><tr><th>Main track</th><th class="num">Files</th><th class="num">Audio</th><th class="num">Share of file</th><th>This run</th></tr></thead><tbody>`
-        + tbl.map(r=>`<tr><td>${r.codec}</td><td class="num">${r.files.toLocaleString()}</td><td class="num">${gb(r.audio_bytes)}</td>`
-          + `<td class="num">${r.bytes?Math.round(r.audio_bytes/r.bytes*100):0}%</td>`
-          + `<td>${r.converted ? (r.converted===r.files?'converted':`${r.converted.toLocaleString()} converted`) : 'kept'}</td></tr>`).join('')
-        + `</tbody></table>`
-        + (est.audio_files ? `<div class="de-hint">${est.audio_files.toLocaleString()} file${est.audio_files===1?'':'s'} whose picture is already at your tier get the soundtrack only (picture copied): about ${gb(est.audio_saved_bytes)} back.</div>` : '')
-      : `<div class="de-hint">The library's soundtracks are listed here once it has been measured.</div>`);
+    + `<div class="de-hint au-sum">${summary}</div>`;
   const cb=$('#au-stereo');
   if(cb) cb.onchange=()=>{ ADV.audioAddStereo=cb.checked; if(window.advPush) advPush(); drawEstimate(); };
 }
