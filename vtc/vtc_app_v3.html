@@ -5769,26 +5769,22 @@ function mrSize(b){
   if(b>=1e9)  return (b/1e9).toFixed(b>=1e10?0:1)+' GB';
   return (b/1e6).toFixed(0)+' MB';
 }
-// A file's playing time is recoverable from the two numbers the payload already
-// gives us (size and bitrate), so a "top 25" estimate can be those actual 25
-// files rather than a flat proportion of the whole library.
-function mrRowSecs(r){ return (r && r.kbps>0) ? (r.gb*1e9*8)/(r.kbps*1000) : 0; }
 function mrCount(){
   const d=MR.data; if(!d) return 0;
   const all=d.files||0;
   return (!MR.sel || MR.sel>=all) ? all : Math.max(1, MR.sel|0);
 }
-function mrShare(n){                              // {saved, secs} for the worst n
-  const d=MR.data; if(!d) return {saved:0, secs:0};
-  const top=d.top||[], all=d.files||0;
-  if(!all || n>=all || !top.length) return {saved:d.saved_bytes||0, secs:d.seconds||0};
-  if(n<=top.length){
-    const rows=top.slice(0,n);
-    return { saved: rows.reduce((s,r)=>s+(+r.saved_gb||0)*1e9, 0),
-             secs:  rows.reduce((s,r)=>s+mrRowSecs(r), 0) };
-  }
-  const f = n/all;                                // past the rows we were given
-  return { saved:(d.saved_bytes||0)*f, secs:(d.seconds||0)*f };
+// {saved, hours} for the worst n, straight from the engine's ranked totals
+// (pipeline.modern_review: saved_cum, and hours_cum from the measured rate). The
+// page used to re-derive these from fields the engine never sent (gb, saved_gb),
+// which showed "0 B back" and "NaN" for any top-N choice (28 Oct).
+function mrShare(n){
+  const d=MR.data; if(!d) return {saved:0, hours:null};
+  const all=d.files||0;
+  if(!all || n>=all) return {saved:d.saved_bytes||0, hours:d.hours==null ? null : d.hours};
+  const i=Math.max(0, n-1);
+  return { saved: (d.saved_cum && d.saved_cum[i]!=null) ? d.saved_cum[i] : 0,
+           hours: (d.hours_cum && d.hours_cum[i]!=null) ? d.hours_cum[i] : null };
 }
 // Hours for a slice of the library, at the SAME measured rate as the whole. Null
 // when the engine had nothing to measure against — we never invent a number.
@@ -5809,11 +5805,6 @@ function mrApproxNote(src){
        + 'so the figure is scaled from a five-second preview clip, most of which is '
        + 'the encoder starting up. <b>Settings → This machine</b> measures it properly, '
        + 'and takes about a minute.';
-}
-function mrHours(secs){
-  const d=MR.data;
-  if(!d || d.hours==null || !d.seconds) return null;
-  return d.hours * (secs/d.seconds);
 }
 function mrLead(){
   const d=MR.data; if(!d) return;
@@ -5878,8 +5869,8 @@ function mrList(){
       + '<span class="mr-rank">'+(i+1)+'</span>'
       + '<span class="mr-name" title="'+mrEsc(r.name)+'">'+mrEsc(r.name)+'</span>'
       + '<span class="mr-over">'+(+r.over||0).toFixed(1)+'×</span>'
-      + '<span class="mr-size">'+(+r.gb||0).toFixed(1)+' GB</span>'
-      + '<span class="mr-saved">−'+(+r.saved_gb||0).toFixed(1)+' GB</span></div>';
+      + '<span class="mr-size">'+mrSize(+r.bytes||0)+'</span>'
+      + '<span class="mr-saved">−'+mrSize(+r.saved_bytes||0)+'</span></div>';
   }
   list.innerHTML = html;
   if(note) note.textContent = '— ranked by the space each one gives back'
@@ -5943,7 +5934,7 @@ function mrFoot(){
   const el=$('#modern-foot'); if(!el) return;
   const d=MR.data;
   if(!d || !(d.files>0)){ el.innerHTML=''; return; }
-  const n=mrCount(), sh=mrShare(n), hrs=mrHours(sh.secs);
+  const n=mrCount(), sh=mrShare(n), hrs=sh.hours;
   el.innerHTML = '<b>'+n.toLocaleString()+'</b> file'+(n===1?'':'s')
     + ' · about <b>'+mrSize(sh.saved)+'</b> back · '
     + (hrs==null ? 'encoding time not known yet'
@@ -6001,7 +5992,7 @@ function modernMock(){
   const rows = NAMES.map((name,i)=>{
     const gbv  = 24.1 * Math.pow(0.945, i);
     const over = 4.70 * Math.pow(0.982, i);
-    return { name, gb:+gbv.toFixed(1), saved_gb:+(gbv*(0.564 - i*0.0022)).toFixed(1),
+    return { name, bytes:Math.round(gbv*1e9), saved_bytes:Math.round(gbv*1e9*(0.564 - i*0.0022)),
              kbps: Math.round(41200 * Math.pow(0.962, i)), over:+over.toFixed(1) };
   }).filter(r => r.over >= bar);
   // Codec mix: the default (HEVC + VP9) is the 1.0 case; AV1 adds a little,
@@ -6017,6 +6008,10 @@ function modernMock(){
     seconds: Math.round(486000*scale),
     hours: (o.hours===null) ? null : +(46.2*scale).toFixed(1),
     rate_from: (o.hours===null) ? '' : (o.rate_from!=null ? o.rate_from : 'your last run'),
+    // Same shape as the engine's: running totals down the ranked list.
+    saved_cum: rows.reduce((a,r)=>(a.push((a.length?a[a.length-1]:0)+r.saved_bytes), a), []),
+    hours_cum: (o.hours===null) ? null
+      : rows.map((r,i)=>+(46.2*scale*(i+1)/Math.max(1,files)).toFixed(2)),
     top: rows };
 }
 // Open the review. `force` shows it even when nothing qualifies (the Settings
