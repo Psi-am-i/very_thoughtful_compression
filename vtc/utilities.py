@@ -18,14 +18,17 @@ measured evidence behind the choices.
 from __future__ import annotations
 
 import json
+import os
 import re
 import logging
+import shutil
+import tempfile
 import struct
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import mp4index
+from . import mp4index, netmove
 from .config import RunConfig
 from .ffprobe import probe
 from .winproc import NO_WINDOW, TEXT_UTF8
@@ -620,6 +623,52 @@ class FixResult:
     note: str = ""
 
 
+# Local scratch for a remux whose source is on another disk (a network share). Writing
+# the temp beside a source on Beast meant every remux crossed the network four times:
+# read the original, write the temp, then ffmpeg's +faststart pass read the temp back
+# and wrote it again to move the index to the front (29 Oct: a 992-file Faststart job
+# ran all day). Remuxed here, the file crosses once each way.
+_SCRATCH = Path(tempfile.gettempdir()) / "vtcwork"
+
+
+def _local_scratch_for(path: Path, size: int) -> Path | None:
+    """Local scratch, when the source is on a different filesystem from it and it
+    has room for the output (+5% and 1 GB headroom); else None (temp beside)."""
+    try:
+        _SCRATCH.mkdir(parents=True, exist_ok=True)
+        if os.stat(path).st_dev == os.stat(_SCRATCH).st_dev:
+            return None
+        if shutil.disk_usage(_SCRATCH).free < size * 1.05 + 1_000_000_000:
+            return None
+        return _SCRATCH
+    except OSError:
+        return None
+
+
+def _work_temp(path: Path, tag: str, ext: str) -> tuple[Path, bool]:
+    """Where a Utilities fix writes its output before it replaces the source: local
+    scratch when the source is on another disk (a share, an external drive) and
+    there is room, else a hidden temp beside the source. Returns (temp, local)."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = 0
+    scratch = _local_scratch_for(path, size)
+    if scratch:
+        return scratch / f".{path.stem}.{tag}.{os.getpid()}.part{ext}", True
+    return _temp_beside(path, tag, ext), False
+
+
+def _land(tmp: Path, dest: Path, local: bool) -> None:
+    """Put the finished temp at `dest`, replacing what is there only once it is whole:
+    from local scratch, one watched network copy to a hidden sibling then an atomic
+    swap (netmove.robust_move); from beside the source, an atomic rename."""
+    if local:
+        netmove.robust_move(tmp, dest)
+    else:
+        tmp.replace(dest)
+
+
 def _temp_beside(path: Path, tag: str, ext: str) -> Path:
     """A hidden temp beside the source, so the rename is atomic (same filesystem)
     and no half-written file is ever left where a scan would pick it up."""
@@ -700,7 +749,7 @@ def remux_faststart(config: RunConfig, path: Path, container: str = "keep",
         converted = sorted({(t.codec or "").lower() for t in subs} - {"mov_text"})
         if converted:
             args[-4:-4] = ["-c:s", "mov_text"]
-    tmp = _temp_beside(path, "faststart", want)
+    tmp, local = _work_temp(path, "faststart", want)
     r = _run(config, [*args, str(tmp)])
     try:
         if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
@@ -716,7 +765,7 @@ def remux_faststart(config: RunConfig, path: Path, container: str = "keep",
         if dest != path and dest.exists():
             res.error = f"{dest.name} already exists"
             return res
-        tmp.replace(dest)
+        _land(tmp, dest, local)
         if dest != path:
             path.unlink(missing_ok=True)
             res.note = f"{src_ext.lstrip('.')} → {want.lstrip('.')}"
@@ -764,7 +813,7 @@ def repair_reencode(config: RunConfig, path: Path) -> FixResult:
     base = ["-i", str(path), "-c:v", "libx264", "-crf", "18",
             "-maxrate", f"{kbps}k", "-bufsize", f"{kbps * 2}k",
             "-movflags", "+faststart"]
-    tmp = _temp_beside(path, "repair", ".mp4")
+    tmp, local = _work_temp(path, "repair", ".mp4")
     attempts = ([*base, "-c:a", "copy"], [*base, "-c:a", "aac", "-b:a", "384k"])
     try:
         for n, args in enumerate(attempts):
@@ -775,7 +824,7 @@ def repair_reencode(config: RunConfig, path: Path) -> FixResult:
                 if dest != path and dest.exists() and dest != tmp:
                     res.error = f"{dest.name} already exists"
                     return res
-                tmp.replace(dest)
+                _land(tmp, dest, local)
                 if dest != path:
                     path.unlink(missing_ok=True)
                 res.path, res.ok = dest, True
@@ -872,7 +921,7 @@ def rebuild_index(config: RunConfig, path: Path, before_errors: int = 0) -> FixR
         res.before = path.stat().st_size
     except OSError:
         pass
-    out = _temp_beside(path, "reindex", ".mp4")
+    out, local = _work_temp(path, "reindex", ".mp4")
     try:
         report = mp4index.repair(path, out, ffmpeg=config.ffmpeg, ffprobe=config.ffprobe)
     except mp4index.IndexRepairUnsupported as e:
@@ -902,7 +951,7 @@ def rebuild_index(config: RunConfig, path: Path, before_errors: int = 0) -> FixR
             return res
         res.after = out.stat().st_size
         dest = path.with_suffix(".mp4")
-        out.replace(dest)
+        _land(out, dest, local)
         if dest != path:
             path.unlink(missing_ok=True)
         res.path, res.ok = dest, True
