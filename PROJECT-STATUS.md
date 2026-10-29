@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-10-28 (Scout)
 **Branch:** `ui-refinements`. Not pushed to GitHub; synced with `hub`.
-**Installed app:** `/Applications/Very Thoughtful Compression.app`, **v1.7.0**, built and installed 2026-10-29 from `718f186`: everything in 1.6.0 plus the AUDIO step (audio steps 1–8) and Utilities writing on local scratch. Not in it: listening samples, benchmark audio row.
+**Installed app:** `/Applications/Very Thoughtful Compression.app`, **v1.7.1**, built and installed 2026-10-30 from `9eef144`: 1.7.0 plus the preview fix ('cannot access local variable hw'), the AUDIO step's Confirm fix, and the stereo-track switch (added only when the file has no stereo AAC/MP3 track).
 
 This file is the single to-do list. The detailed test steps stay in `docs/TEST-PLAN.md`, accepted-but-unbuilt ideas in `docs/FUTURE-VERSIONS.md`, and the tip-jar plan in `docs/PAYMENTS-TODO.md`. Items here point to those rather than repeat them.
 
