@@ -127,7 +127,11 @@ def audio_plan(config: RunConfig, info: MediaInfo, to_mp4: bool = False) -> Audi
         plan.tracks.append(a)
     if config.audio_add_stereo and info.audio:
         main = next((t for t in info.audio if t.default), info.audio[0])
-        if (main.channels or 2) > 2:
+        # Only when the file has no stereo track every device plays already
+        # (Simon, 30 Oct: "if one does not exist") — an AAC or MP3 of 2 channels or fewer.
+        has_universal = any((t.codec or "").lower() in ("aac", "mp3") and (t.channels or 2) <= 2
+                            for t in info.audio)
+        if (main.channels or 2) > 2 and not has_universal:
             plan.add_stereo_kbps = config.audio_add_stereo_kbps
             plan.stereo_from = main.index
             plan.stereo_first = config.audio_stereo_first

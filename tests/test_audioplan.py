@@ -79,6 +79,9 @@ def test_stereo_track_is_added_from_the_main_surround_track_only():
     p = audio_plan(_cfg(AudioMode.PASSTHROUGH, audio_add_stereo=True), _film(DTS51, AC3))
     assert p.add_stereo_kbps == 192 and p.stereo_from == 1 and not p.stereo_first
     assert audio_plan(_cfg(AudioMode.PASSTHROUGH, audio_add_stereo=True), _film(AAC20)).add_stereo_kbps == 0
+    # ...and not when the file already has a stereo AAC track beside its surround one.
+    aac_extra = replace(AAC20, index=5, default=False)
+    assert audio_plan(_cfg(AudioMode.PASSTHROUGH, audio_add_stereo=True), _film(DTS51, aac_extra)).add_stereo_kbps == 0
 
 
 def test_the_expert_override_decides_every_track_by_its_own_channels():

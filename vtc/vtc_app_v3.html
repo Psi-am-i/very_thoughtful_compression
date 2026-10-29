@@ -1428,8 +1428,12 @@ body{
    blank space on clean rows). The status badge on the right stays a constant size. */
 .r-mark{display:inline-block;width:12px;color:var(--accent);font-weight:700;text-align:left}
 .r-rev{display:inline-flex;gap:6px;margin-left:8px;flex:0 0 auto}
-.au-stereo{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
-.au-stereo input{margin-top:3px}
+.au-extra{margin:2px 0 10px;display:flex;flex-direction:column;gap:6px}
+.au-extra[hidden]{display:none}
+.au-row{display:flex;gap:10px;align-items:center}
+.au-row .adv-tog{flex:0 0 auto;position:relative;cursor:pointer}
+.au-lab{font-weight:600;color:var(--ink)}
+.au-sub{color:var(--ink-2);font-size:12.5px;margin-left:50px}
 .au-sum{margin-top:8px}
 .r-review-note{margin:10px 0 6px;padding:8px 12px;border-left:2px solid var(--warn-line);
   font-size:12.5px;line-height:1.45;color:var(--ink-2)}
@@ -2026,7 +2030,7 @@ body{
              Custom reveals the full filter fields (mirrored from Advanced). -->
         <div class="dest-extra" id="resize-extra" hidden=""></div>
         <div class="dest-extra" id="saving-extra" hidden=""></div>
-        <div class="dest-extra" id="audio-extra" hidden=""></div>
+        <div class="au-extra" id="audio-extra" hidden=""></div>
         <div class="ignore-readout" id="ignore-extra" hidden=""></div>
         <div class="meters" id="meters"><div class="meter"><div class="ml"><span>Space</span><b data-m="Space">9.5</b></div>
      <div class="track"><div class="fill hot" data-f="Space" style="width: 95%;"></div></div></div><div class="meter"><div class="ml"><span>Compat</span><b data-m="Compat">4</b></div>
@@ -4113,6 +4117,11 @@ const GLYPH = {
     ()=>S(`<rect x="6" y="8" width="22" height="18" rx="1" class="gl-cut"/>`+
       `<path d="M11 13 h5 M11 13 v5" class="gl-hot-s"/><path d="M23 21 h-5 M23 21 v-5" class="gl-hot-s"/>`),
   ],
+  // AUDIO — five sound bars: passthrough keeps them all at full height; converting
+  // lossless trims the tall ones; converting high-bitrate trims further. Same
+  // milled line idiom as the others.
+  audio:[[10,16,20,16,10],[10,13,13,13,10],[8,10,10,10,8]].map(hs=>()=>S(
+    hs.map((h,i)=>`<line x1="${8+i*4.5}" y1="${17-h/2}" x2="${8+i*4.5}" y2="${17+h/2}" class="${i===2?'gl-hot-s':'gl-cut'}" stroke-width="2.4"/>`).join(''))),
   compat:[
     ()=>S(`<rect x="5" y="8" width="24" height="18" rx="1.5" class="gl-cut"/><path d="M12 13 l5 4 -5 4" class="gl-hot-s"/><path d="M19 13 l5 4 -5 4" class="gl-hot-s"/>`),
     ()=>S(`<rect x="5" y="8" width="24" height="18" rx="1.5" class="gl-cut"/><path d="M14 13 l5 4 -5 4" class="gl-hot-s"/>`),
@@ -4219,6 +4228,10 @@ const TEX = {
               {mode:'free',  depth:1.8,split:.6, mix:[.40,.35,.25]},
               {mode:'free',  depth:2.6,split:.85,mix:[.50,.30,.20]},
               {mode:'corner',depth:0,  split:0,  mix:[.45,.30,.25]}][i]),
+  // AUDIO — passthrough the plainest field, each converting choice a denser one.
+  audio:i=>([{mode:'rows',  depth:0,  split:0,  mix:[.34,.33,.33]},
+             {mode:'free',  depth:1.2,split:.45,mix:[.40,.35,.25]},
+             {mode:'free',  depth:2.2,split:.7, mix:[.50,.30,.20]}][i]),
   compat:i=>([{mode:'corner',depth:0,  split:0,  mix:[.30,.35,.35]},
               {mode:'free',  depth:1.4,split:.4, mix:[.40,.35,.25]},
               {mode:'check', depth:0,  split:0,  mix:[.50,.25,.25]}][i]),
@@ -4618,12 +4631,18 @@ function renderAudioExtra(){
          : `Nothing is converted with this choice.`)
       + (est.audio_files ? ` ${est.audio_files.toLocaleString()} file${est.audio_files===1?'':'s'} whose picture is already at your tier get the soundtrack only: about <b>${gb(est.audio_saved_bytes)}</b> back.` : '');
   el.hidden=false;
+  // A plain switch and its label (Simon, 30 Oct: no accent-ruled panel), the
+  // detail underneath, then the library summary. Off unless switched on.
+  const on = !!ADV.audioAddStereo;
   el.innerHTML =
-    `<label class="au-stereo"><input type="checkbox" id="au-stereo"${ADV.audioAddStereo?' checked':''}>`
-    + `<span><b>Add a stereo track every device plays</b> · AAC 2.0 at ${ADV.audioAddStereoKbps||192} kbps, after the main track, labelled Stereo. Adds about 0.17 GB to a 2-hour film.</span></label>`
+    `<div class="au-row"><button class="adv-tog${on?' on':''}" id="au-stereo" role="switch" aria-checked="${on}"`
+    + ` aria-label="Add Stereo Track that plays on all devices if one does not exist"></button>`
+    + `<span class="au-lab">Add Stereo Track that plays on all devices if one does not exist</span></div>`
+    + `<div class="au-sub">AAC 2.0 at ${ADV.audioAddStereoKbps||192} kbps, after the main track, labelled Stereo. Adds about 0.17 GB to a 2-hour film.</div>`
     + `<div class="de-hint au-sum">${summary}</div>`;
   const cb=$('#au-stereo');
-  if(cb) cb.onchange=()=>{ ADV.audioAddStereo=cb.checked; if(window.advPush) advPush(); drawEstimate(); };
+  if(cb) cb.onclick=()=>{ ADV.audioAddStereo=!ADV.audioAddStereo; if(window.advPush) advPush();
+                          renderAudioExtra(); drawEstimate(); };
 }
 // ── SAVING inline extra ─────────────────────────────────────────────────────
 // Custom ("preset:'custom'") reveals one box for the percentage. It lives in

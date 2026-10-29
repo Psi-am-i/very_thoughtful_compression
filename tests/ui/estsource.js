@@ -97,12 +97,23 @@ setTimeout(async ()=>{
                  {codec:'AAC', files:525, bytes:1.32e12, audio_bytes:1.09e11, converted:0, kept:525}]};
   w.eval(`step=${ai}; armed=null; render();`);
   const ax = w.document.querySelector('#audio-extra');
-  ck('the step shows the stereo-track toggle', !!ax.querySelector('#au-stereo'), true);
+  ck('the step shows the stereo-track switch, off by default',
+     [!!ax.querySelector('#au-stereo[role="switch"]'), ax.querySelector('#au-stereo').classList.contains('on')], [true,false]);
+  ck('...with Simon\'s label', /Add Stereo Track that plays on all devices if one does not exist/.test(ax.textContent), true);
   ck('...and the engine summary, DTS converted, AAC kept',
      /converts DTS in 153 files; AAC is kept\./.test(ax.textContent), true);
   ck('...and the audio-only count', /2 files whose picture is already at your tier/.test(ax.textContent), true);
   ax.querySelector('#au-stereo').click();
-  ck('ticking the toggle sets the Advanced key the engine reads', w.eval('ADV.audioAddStereo'), true);
+  ck('switching it on sets the Advanced key the engine reads', w.eval('ADV.audioAddStereo'), true);
+  ck('...and the switch shows on', w.document.querySelector('#au-stereo').classList.contains('on'), true);
+  // Every step needs an icon per choice and a texture recipe, or Confirm throws
+  // (30 Oct: the new AUDIO step had neither and its Confirm did nothing).
+  ck('every step has a glyph per choice and a texture',
+     w.eval("M.filter(q=>!q.readout).every(q=>GLYPH[q.id] && GLYPH[q.id].length>=q.opts.filter(o=>!o.disabled).length && typeof TEX[q.id]==='function')"), true);
+  w.eval(`step=${ai}; armed=1; render();`);
+  w.document.querySelector('#commit').click();
+  await new Promise(r=>setTimeout(r,1500));
+  ck('Confirm on AUDIO records the answer', w.eval('answers.audio'), 1);
 
   process.stdout.write(JSON.stringify(out)); process.exit(0);
 }, 1200);
