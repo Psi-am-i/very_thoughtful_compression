@@ -100,3 +100,32 @@ def test_panel_verdicts_use_the_walkthrough_saving_bar(tmp_path):
     assert set(lo) == {1, 2, 3, 4, 5}
     assert any(lo[i]["runs"] != hi[i]["runs"] for i in lo), (lo, hi)
     assert all(v["fullBytes"] > 0 for v in lo.values())
+
+
+def test_the_preview_worker_produces_panels(tmp_path, monkeypatch):
+    """A real preview run on a tiny clip, end to end through _preview_worker.
+    1.7.0 shipped with 'cannot access local variable hw' here (30 Oct): no test
+    ran the worker, so a line saving the panel context before `hw` was set
+    broke every preview."""
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        return
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24",
+                    "-t", "8", "-c:v", "libx264", "-b:v", "3M", str(clip)], check=True)
+    monkeypatch.setattr(webapp, "FFMPEG", "ffmpeg")
+    monkeypatch.setattr(webapp, "FFPROBE", "ffprobe")
+    api = webapp.Api()
+    api._adv = {}
+    api._src = tmp_path
+    api._preview_encoder = "sw"
+    api._preview_seg = 2
+    events = []
+    api._emit = lambda name, payload: events.append((name, payload))
+    api._preview_worker(tmp_path, webapp.OutCodec.H264, 0)
+    names = [n for n, _ in events]
+    assert "__vtcPreviewError" not in names, [p for n, p in events if n == "__vtcPreviewError"]
+    panels = [p for n, p in events if n == "__vtcPreviewPanel"]
+    assert len(panels) == 6 and all(not p.get("error") for p in panels), panels
+    assert all("fullBytes" in p for p in panels[1:]), "tier panels carry the engine's size"

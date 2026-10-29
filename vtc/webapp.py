@@ -1716,10 +1716,11 @@ class Api:
 
             sinfo = probe(sample, FFPROBE)
             src_size = first.stat().st_size
-            self._pv_ctx = (src, info, src_size, codec, hw)
             # Hardware only when asked for AND present: software is the fallback either way.
             hw = (encode.select_hw_encoder(RunConfig(src=src, out_codec=codec, ffmpeg=FFMPEG))
                   if self._preview_encoder != "sw" else None)
+            # After `hw` is known: preview_verdicts re-judges these panels from it.
+            self._pv_ctx = (src, info, src_size, codec, hw)
             self._emit("__vtcPreviewStart",
                        {"w": sinfo.width or info.width, "h": sinfo.height or info.height,
                         "n": len(_PREVIEW_PANELS), "codec": codec_label,
