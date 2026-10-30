@@ -1704,7 +1704,7 @@ body{
 .pv-codec button.on{background:var(--accent);color:#fff}
 .pv-pos{display:inline-flex;align-items:center;gap:8px;font-size:11px;color:var(--ink-3);letter-spacing:.06em}
 .pv-pos input[type=range]{flex:1;width:0;min-width:0;accent-color:var(--accent);cursor:pointer}
-.pv-pos b{color:var(--ink-2);font-weight:600;min-width:44px;text-align:right}
+.pv-pos .pv-pos-end{color:var(--ink-3);font-size:10.5px;flex:0 0 auto}
 .tp-tool{font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;
   letter-spacing:.1em;text-transform:uppercase;padding:4px 9px;cursor:pointer;
   background:linear-gradient(180deg,var(--paper-hi),var(--paper-3));border:1px solid var(--rule);
@@ -1760,7 +1760,14 @@ body{
 /* the Position field, when moved into the fullscreen tool bar, lies horizontal */
 #big-tools .pv-f{flex-direction:row;align-items:center;gap:8px;margin:0}
 #big-tools .pv-f-l{margin:0}
-#big-tools #pv-pos{width:120px}
+#big-tools #pv-pos{width:120px;flex:0 0 auto}
+/* Nothing in the fullscreen bar may shrink and clip (30 Oct: "H.2", "Soft");
+   on a narrow window the row wraps instead. */
+.big-row-tools{flex-wrap:wrap;row-gap:8px}
+#big-tools > *{flex-shrink:0}
+#big-tools .pv-codec{flex:0 0 auto}
+#big-tools .pv-codec button, #big-mode{white-space:nowrap}
+#big-tools .pv-codec button{min-width:max-content}
 #big-sheet .tp-tool{background:#26221d;border-color:#3a352d;color:#c9c4ba}
 #big-sheet .tp-tool:hover{background:#332d26;color:#fff}
 #big-sheet .tp-tool.big-mode{border-color:var(--accent);color:#fff}
@@ -1780,11 +1787,15 @@ body{
 #big-grid .cell{position:relative;min-height:0}
 #big-grid .frame{width:100%;height:100%;aspect-ratio:auto;max-height:none;border:0;border-radius:3px}
 /* dark scrim + labels laid over the bottom-left of each video */
-#big-grid .cell::after{content:"";position:absolute;left:0;right:0;bottom:0;height:58px;z-index:1;
-  background:linear-gradient(180deg,transparent,rgba(0,0,0,.72));pointer-events:none;border-radius:0 0 3px 3px}
-#big-grid .cell-t{position:absolute;left:11px;bottom:23px;z-index:2;margin:0;color:#fff;
+/* Title and details stacked in one caption block over the bottom of the video,
+   so a details line that wraps pushes the title up instead of running under it
+   (30 Oct: "OK" printed over "H.264 · 615 MB"). The scrim grows with the block. */
+#big-grid .cell-cap{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:22px 11px 6px;
+  background:linear-gradient(180deg,transparent,rgba(0,0,0,.75) 40%);border-radius:0 0 3px 3px;
+  pointer-events:none}
+#big-grid .cell-t{position:static;margin:0 0 2px;color:#fff;
   font-size:14px;text-shadow:0 1px 4px rgba(0,0,0,.9)}
-#big-grid .cell-m{position:absolute;left:11px;bottom:6px;z-index:2;margin:0;
+#big-grid .cell-m{position:static;margin:0;
   text-shadow:0 1px 4px rgba(0,0,0,.9)}
 #big-grid .cell-m b{color:#fff} #big-grid .cell-m .cd{color:#d8d4cb}
 #big-grid .cell-m .df{color:#ff8a5c} #big-grid .cell-m .df.sm{color:#c9c4ba} #big-grid .cell-m .sep{color:#8b857a}
@@ -2226,7 +2237,7 @@ body{
               <label class="pv-f" id="pv-pos-field" title="Where in the file the 5 s sample is taken from">
                 <span class="pv-f-l">Position</span>
                 <span class="pv-f-c pv-pos mono">
-                  <input type="range" id="pv-pos" min="0" max="100" value="50"><b id="pv-pos-v">middle</b>
+                  <span class="pv-pos-end">start</span><input type="range" id="pv-pos" min="0" max="100" value="50" title="50% through the file"><span class="pv-pos-end">end</span>
                 </span>
               </label>
             </div>
@@ -7775,8 +7786,8 @@ function buildPreviewGrid(n){
     `<div class="cell" data-i="${i}">
        <div class="frame"><video muted playsinline preload="auto"></video>
          <div class="spin"><i></i><span>encoding</span></div></div>
-       <div class="cell-t" data-t="${i}">-</div>
-       <div class="cell-m" data-mrow="${i}"></div>
+       <div class="cell-cap"><div class="cell-t" data-t="${i}">-</div>
+       <div class="cell-m" data-mrow="${i}"></div></div>
      </div>`).join('');
   setEncodingUI(true);
   $('#ticks').innerHTML=[0,1,2,3,4,5].map(x=>`<span>${x}s</span>`).join('');
@@ -8336,8 +8347,9 @@ let pvCodec='h265', pvPos=0.5, pvEnc='hw';
 const pvRegen = ()=>{ if(window.__vtcRegenPreviews) window.__vtcRegenPreviews(pvCodec, pvPos, pvEnc); };
 $('#load').onclick=pvRegen;
 // choose where in the first file the 5s sample comes from, then regenerate
-const pvPosLabel=v=> v<=2?'start':v>=98?'end':v===50?'middle':v+'%';
-$('#pv-pos').oninput=e=>{ $('#pv-pos-v').textContent=pvPosLabel(+e.target.value); };
+// The slider is labelled by its ends, start and end of the file (Simon, 30 Oct:
+// a moving "middle" readout was confusing); the exact point is its tooltip.
+$('#pv-pos').oninput=e=>{ e.target.title = `${e.target.value}% through the file`; };
 $('#pv-pos').onchange=e=>{ pvPos=+e.target.value/100;
   pvRegen(); };
 // switch preview codec and regenerate the samples at the new codec

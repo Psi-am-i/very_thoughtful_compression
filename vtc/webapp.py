@@ -307,6 +307,9 @@ _PREVIEW_CODEC = OutCodec.H265 if sys.platform == "darwin" else OutCodec.H264
 # A file worth showing at Excellent/Insane is usually above 7–14 GB (Simon, 27 Oct):
 # the probe pass moves the previews to the first re-encodable file this big.
 PREVIEW_EARLY_BYTES = 7_000_000_000
+# Below this many lines (720p), a preview sample shows nothing worth comparing:
+# the bitrate floor sits above most SD sources, so every tier is the same file.
+PREVIEW_MIN_LINES = 720
 _TIERS = [Tier.OK, Tier.GOOD, Tier.EXCELLENT, Tier.STELLAR, Tier.INSANE]
 # The progress list finds the CURRENT file inside the queue it was given, so a
 # truncated queue means everything past the cut-off loses its "processing" row and
@@ -1842,8 +1845,8 @@ class Api:
                     # (Simon, 27 Oct). Move the previews to the first such file the
                     # pass measures rather than waiting for the whole folder.
                     if (not early and probes[-1][1] >= PREVIEW_EARLY_BYTES
-                            and self._reencodable(sample_cfg, info)):
-                        early = self._move_preview(src, info.path, "first re-encodable file ≥ 7 GB")
+                            and self._comparable(sample_cfg, info)):
+                        early = self._move_preview(src, info.path, "first comparable file ≥ 7 GB")
             if done % 25 == 0:
                 self._probes = list(probes)   # publish a measured-so-far sample
                 if self.window:
@@ -1855,6 +1858,17 @@ class Api:
                 self.window.evaluate_js("window.__vtcProbesReady && window.__vtcProbesReady()")
             if not early:
                 self._preview_largest(src, probes, sample_cfg)
+
+    @staticmethod
+    def _comparable(cfg: RunConfig, info) -> bool:
+        """A file the tier previews can actually show differences on: HD, and dense
+        enough that a run would shrink it even at EXCELLENT, the default tier, so the
+        tiers below it all differ from the source and from each other. (30 Oct: an
+        SD 512x384 episode was picked, under the bitrate floor, so every tier was the
+        same file and larger than the source.)"""
+        if min(info.display_width, info.display_height) < PREVIEW_MIN_LINES:
+            return False
+        return Api._reencodable(replace(cfg, tier=Tier.EXCELLENT), info)
 
     @staticmethod
     def _reencodable(cfg: RunConfig, info) -> bool:
@@ -1874,9 +1888,16 @@ class Api:
         """
         if not probes:
             return
-        pool = [p for p in probes if sample_cfg is not None and self._reencodable(sample_cfg, p[0])]
-        why = "largest re-encodable file" if pool else "largest file"
-        self._move_preview(src, max(pool or probes, key=lambda p: p[1])[0].path, why)
+        hd = [p for p in probes if min(p[0].display_width, p[0].display_height) >= PREVIEW_MIN_LINES]
+        tiers = []
+        if sample_cfg is not None:
+            tiers = [("largest comparable file", [p for p in hd if self._comparable(sample_cfg, p[0])]),
+                     ("largest HD file a run would re-encode",
+                      [p for p in hd if self._reencodable(sample_cfg, p[0])])]
+        for why, pool in tiers + [("largest HD file", hd), ("largest file", probes)]:
+            if pool:
+                self._move_preview(src, max(pool, key=lambda p: p[1])[0].path, why)
+                return
 
     def _move_preview(self, src: Path, path: Path, why: str) -> bool:
         """Regenerate the previews on `path` unless the user picked a sample.

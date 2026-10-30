@@ -129,3 +129,12 @@ def test_the_preview_worker_produces_panels(tmp_path, monkeypatch):
     panels = [p for n, p in events if n == "__vtcPreviewPanel"]
     assert len(panels) == 6 and all(not p.get("error") for p in panels), panels
     assert all("fullBytes" in p for p in panels[1:]), "tier panels carry the engine's size"
+
+
+def test_an_sd_file_under_the_floor_is_never_the_sample_when_hd_exists(monkeypatch, tmp_path):
+    """30 Oct: a 512x384 episode was chosen; under the bitrate floor every tier was
+    the same file, larger than the source. A dense HD file is chosen instead."""
+    from dataclasses import replace
+    sd = replace(_info(tmp_path, "jump street.mkv", 5 * GB, "h264", 1.0), width=512, height=384)
+    hd = _info(tmp_path, "film.mkv", 3 * GB, "h264", 14)
+    assert _probe_pass(monkeypatch, tmp_path, [sd, hd]) == ["film.mkv"]
