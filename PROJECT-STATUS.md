@@ -1,8 +1,8 @@
 # Very Thoughtful Compression — status
 
-**Last updated:** 2026-10-30 (Scout)
+**Last updated:** 2026-10-31 (Scout)
 **Branch:** `ui-refinements`. Not pushed to GitHub; synced with `hub`.
-**Installed app:** `/Applications/Very Thoughtful Compression.app`, **v1.7.2**, built and installed 2026-10-30 from `a80a787`: 1.7.1 plus preview fixes (readable captions, a comparable HD sample, no clipped buttons, start/end slider labels). 371 tests pass.
+**Installed app:** `/Applications/Very Thoughtful Compression.app`, **v1.7.3**, built and installed 2026-10-31 from `adbe295`: 1.7.2 plus two preview fixes (source sample cut on a keyframe so the wipe lines up frame for frame, `7537880`; two preview workers no longer corrupt each other's clips, `08c093e`). 373 tests pass. Check in the app: move the preview slider twice quickly; every tier panel should fill, none "no packets".
 
 This file is the single to-do list. The detailed test steps stay in `docs/TEST-PLAN.md`, accepted-but-unbuilt ideas in `docs/FUTURE-VERSIONS.md`, and the tip-jar plan in `docs/PAYMENTS-TODO.md`. Items here point to those rather than repeat them.
 
