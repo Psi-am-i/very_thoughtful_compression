@@ -37,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 from . import __version__, bench, encode, netmove, pipeline, utilities
 from .config import AudioMode, AudioPolicy, Container, Encoder, OutputMode, RunConfig, SourceAction
@@ -271,6 +272,23 @@ class _RangeHandler(http.server.SimpleHTTPRequestHandler):
                     shutil.copyfileobj(f, self.wfile)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
+
+
+def _part(path: Path) -> Path:
+    """Where a preview clip is written before it is complete. Each write gets its
+    own file and is renamed into place, so no worker ever reads (or serves) a clip
+    another one is still writing."""
+    return path.with_name(f".part{uuid.uuid4().hex[:8]}_{path.name}")
+
+
+def _land_part(part: Path, path: Path, returncode: int) -> None:
+    try:
+        if returncode == 0 and part.exists() and part.stat().st_size > 0:
+            os.replace(part, path)
+        else:
+            part.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _keyframe_at_or_before(path: Path, t: float, window: float = 15.0) -> float:
@@ -1708,6 +1726,11 @@ class Api:
             # an mp4 edit list; cut on a keyframe it is whole frames (the B-frame delay),
             # and the front end still nudges any residue (see pvAlignPaused).
             sample = pdir / f"source__{clip_sig}.mp4"
+            # Probing over a network share can take seconds, long enough for a newer
+            # request to arrive: re-check before cutting (31 Oct: two workers cut the
+            # same sample at once and every tier failed with "no packets").
+            if stale():
+                return
             if not (sample.exists() and sample.stat().st_size > 0):
                 playable = (info.vcodec or "").lower() in (
                     ("h264", "hevc") if sys.platform == "darwin" else ("h264",))
@@ -1725,12 +1748,14 @@ class Api:
                 else:
                     svargs = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                               "-pix_fmt", "yuv420p"]
+                part = _part(sample)
                 r = encode.run_tracked(
                     [FFMPEG, "-y", "-v", "error", "-ss", f"{cut + 0.0001:.4f}", "-i", str(first),
                      "-t", f"{seglen:.3f}", "-map", "0:v:0", *svargs, "-an",
-                     "-movflags", "+faststart", str(sample)],
+                     "-movflags", "+faststart", str(part)],
                     stdin=subprocess.DEVNULL, capture_output=True, text=True,
                     **TEXT_UTF8)
+                _land_part(part, sample, r.returncode)
                 if r.returncode != 0 or not sample.exists() or sample.stat().st_size == 0:
                     self._emit("__vtcPreviewError", "could not extract a sample clip"); return
             else:
@@ -1810,11 +1835,13 @@ class Api:
                     else:
                         vargs = encode.build_video_args(cfg2, sinfo, Mode.SHRINK, tgt, hw)
                         _t0 = _time.monotonic()
+                        part = _part(out)
                         rr = encode.run_tracked(
                             [FFMPEG, "-y", "-v", "error", "-i", str(sample), *vargs, "-an",
-                             "-movflags", "+faststart", str(out)],
+                             "-movflags", "+faststart", str(part)],
                             stdin=subprocess.DEVNULL, capture_output=True, text=True,
                             **TEXT_UTF8)
+                        _land_part(part, out, rr.returncode)
                         # This clip is a real encode at the real settings, so it is
                         # also the only speed measurement available BEFORE the first
                         # run — which is exactly when someone is deciding whether to

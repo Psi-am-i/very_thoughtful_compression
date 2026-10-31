@@ -134,6 +134,45 @@ def test_the_preview_worker_produces_panels(tmp_path, monkeypatch):
     assert all("fullBytes" in p for p in panels[1:]), "tier panels carry the engine's size"
 
 
+def test_two_preview_workers_at_once_both_succeed(tmp_path, monkeypatch):
+    """31 Oct: two slider moves 5 s apart started two workers that cut the same
+    sample file at the same moment; one overwrote it while the other encoded from
+    it and every tier failed with "no packets". Clips are now written to a private
+    name and renamed into place."""
+    import shutil
+    import subprocess
+    import threading
+    if not shutil.which("ffmpeg"):
+        return
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24",
+                    "-t", "12", "-c:v", "libx264", "-b:v", "4M", str(clip)], check=True)
+    monkeypatch.setattr(webapp, "FFMPEG", "ffmpeg")
+    monkeypatch.setattr(webapp, "FFPROBE", "ffprobe")
+    api = webapp.Api()
+    api._adv = {}
+    api._src = tmp_path
+    api._preview_encoder = "sw"
+    api._preview_seg = 3
+    events = []
+    lock = threading.Lock()
+    def emit(name, payload):
+        with lock:
+            events.append((name, payload))
+    api._emit = emit
+    ts = [threading.Thread(target=api._preview_worker, args=(tmp_path, webapp.OutCodec.H264, 0))
+          for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert not [p for n, p in events if n == "__vtcPreviewError"]
+    panels = [p for n, p in events if n == "__vtcPreviewPanel"]
+    assert len(panels) == 12 and all(not p.get("error") for p in panels), panels
+    pdir, _ = webapp._ensure_preview_server()
+    assert not list(pdir.glob(".part*")), "no half-written clips left behind"
+
+
 def test_an_sd_file_under_the_floor_is_never_the_sample_when_hd_exists(monkeypatch, tmp_path):
     """30 Oct: a 512x384 episode was chosen; under the bitrate floor every tier was
     the same file, larger than the source. A dense HD file is chosen instead."""
