@@ -3,8 +3,11 @@ more that a run would re-encode, as soon as the probe pass measures it; otherwis
 at the end of the pass, the largest re-encodable file, then the largest overall."""
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -138,3 +141,33 @@ def test_an_sd_file_under_the_floor_is_never_the_sample_when_hd_exists(monkeypat
     sd = replace(_info(tmp_path, "jump street.mkv", 5 * GB, "h264", 1.0), width=512, height=384)
     hd = _info(tmp_path, "film.mkv", 3 * GB, "h264", 14)
     assert _probe_pass(monkeypatch, tmp_path, [sd, hd]) == ["film.mkv"]
+
+
+def _elst_media_time(path):
+    import struct
+    d = path.read_bytes(); i = d.find(b"elst")
+    if i < 0:
+        return 0
+    v = d[i + 4]
+    return struct.unpack(">q" if v == 1 else ">i", d[i + 20:i + 28] if v == 1 else d[i + 16:i + 20])[0]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_source_cut_on_keyframe_has_whole_frame_edit_list(tmp_path):
+    """31 Oct: a copy cut mid-GOP hid the lead-in with an edit list starting part-way
+    through a frame, so the wipe sat a frame off the tiers half the time. Cut on the
+    keyframe, only the whole-frame B-frame delay remains."""
+    import subprocess
+    from vtc.webapp import _keyframe_at_or_before
+    src = tmp_path / "src.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24000/1001:d=10",
+                    "-c:v", "libx264", "-g", "48", "-bf", "2", "-pix_fmt", "yuv420p", str(src)], check=True)
+    kf = _keyframe_at_or_before(src, 5.3)
+    assert abs(kf - 4.004) < 0.01
+    for name, at in (("old", 5.3), ("new", kf + 0.0001)):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{at:.4f}", "-i", str(src), "-t", "2",
+                        "-c:v", "copy", str(tmp_path / f"{name}.mp4")], check=True)
+    frame = 1001 / 24000  # mp4 timescale for this rate is 24000
+    frac = lambda p: (_elst_media_time(p) / 24000 / frame) % 1
+    assert min(frac(tmp_path / "new.mp4"), 1 - frac(tmp_path / "new.mp4")) < 0.05
+    assert 0.05 < frac(tmp_path / "old.mp4") < 0.95   # the old cut really was mid-frame

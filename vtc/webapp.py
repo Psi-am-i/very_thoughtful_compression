@@ -273,6 +273,32 @@ class _RangeHandler(http.server.SimpleHTTPRequestHandler):
                     pass
 
 
+def _keyframe_at_or_before(path: Path, t: float, window: float = 15.0) -> float:
+    """Time of the last video keyframe at or before `t` (looking back `window`
+    seconds), or `t` itself if none is found — a stream-copy cut there needs no
+    mid-frame edit list."""
+    try:
+        out = subprocess.run(
+            [FFPROBE, "-v", "error", "-select_streams", "v:0",
+             "-read_intervals", f"{max(0.0, t - window):.3f}%{t + 0.01:.3f}",
+             "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+            **TEXT_UTF8, **NO_WINDOW).stdout
+    except (OSError, subprocess.SubprocessError):
+        return t
+    best = None
+    for line in out.splitlines():
+        parts = line.split(",")
+        if len(parts) >= 2 and "K" in parts[1]:
+            try:
+                pts = float(parts[0])
+            except ValueError:
+                continue
+            if pts <= t + 1e-6:
+                best = pts
+    return best if best is not None else t
+
+
 def _ensure_preview_server() -> tuple[Path, int]:
     global _preview_dir, _preview_port
     if _preview_dir is not None and _preview_port is not None:
@@ -1673,39 +1699,34 @@ class Api:
                             adv.get("hevc8k"), json.dumps(adv.get("bpp") or {}, sort_keys=True),
                             adv.get("resizeHeight"))
             # The SOURCE clip depends only on which file and where we cut it.
-            clip_sig = _psig(str(first), f"{start:.3f}", f"{seglen:.3f}")
+            clip_sig = _psig(str(first), f"{start:.3f}", f"{seglen:.3f}", "kf")
 
-            # SOURCE panel = the source frames, cut and made playable. It is ALWAYS
-            # re-encoded, never a plain stream copy — this is what keeps the wipe in
-            # sync. A copy that starts mid-GOP forces ffmpeg to write an EDIT LIST, and
-            # WKWebView interprets that list's frame timing with a small offset, so the
-            # source half of the wipe sat a frame off the re-encoded tier panels no
-            # matter how the front end seeked (measured Δ of a few ms — enough to
-            # straddle a frame boundary). Re-encoding gives the source a clean constant
-            # frame-rate timeline from PTS 0: the identical grid the tiers are built on,
-            # so every panel lands on the same frame at the same currentTime. crf 12 is
-            # visually lossless, so the panel still represents the source for a quality
-            # comparison; the label still names the real source codec. H.264 output also
-            # means the panel plays on every platform, source codec regardless.
             # SOURCE panel = the source frames, PRISTINE — a stream copy when the codec
             # plays in the webview (mac: H.264/H.265; Windows: H.264), else a transcode
             # to H.264 only so the tile isn't black. Never re-encoded for its own sake: a
             # quality comparison needs the real source as its reference. The copy carries
-            # an mp4 edit list, so its frames sit a few ms off the re-encoded tiers; the
-            # wipe is aligned on the front end instead, which measures each panel's real
-            # displayed-frame time and nudges them together (see pvAlignPaused).
+            # an mp4 edit list; cut on a keyframe it is whole frames (the B-frame delay),
+            # and the front end still nudges any residue (see pvAlignPaused).
             sample = pdir / f"source__{clip_sig}.mp4"
             if not (sample.exists() and sample.stat().st_size > 0):
                 playable = (info.vcodec or "").lower() in (
                     ("h264", "hevc") if sys.platform == "darwin" else ("h264",))
+                cut = start
                 if playable:
                     is_hevc = (info.vcodec or "").lower() == "hevc"
                     svargs = ["-c:v", "copy", *(["-tag:v", "hvc1"] if is_hevc else [])]
+                    # Cut ON a keyframe. A copy cut at an arbitrary time hides the GOP's
+                    # lead-in with an edit list that starts part-way through a frame, so
+                    # the source's frames sat ~half a frame off the tiers' grid and the
+                    # wipe showed a frame's difference about half the time (Simon, 31
+                    # Oct; measured: media_time 119.5 frames). From the keyframe itself
+                    # only the whole-frame B-frame delay remains.
+                    cut = _keyframe_at_or_before(first, start)
                 else:
                     svargs = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                               "-pix_fmt", "yuv420p"]
                 r = encode.run_tracked(
-                    [FFMPEG, "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", str(first),
+                    [FFMPEG, "-y", "-v", "error", "-ss", f"{cut + 0.0001:.4f}", "-i", str(first),
                      "-t", f"{seglen:.3f}", "-map", "0:v:0", *svargs, "-an",
                      "-movflags", "+faststart", str(sample)],
                     stdin=subprocess.DEVNULL, capture_output=True, text=True,
