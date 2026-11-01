@@ -43,8 +43,24 @@ def test_without_a_gate_the_pass_runs_at_full_concurrency(monkeypatch):
 
 
 def test_in_the_background_one_probe_runs_at_a_time(monkeypatch):
-    out, peak = _run_pass(monkeypatch, pipeline.ProbeGate(), n=8, hold=0.01)
+    out, peak = _run_pass(monkeypatch, pipeline.ProbeGate(gap=0.0), n=8, hold=0.01)
     assert len(out) == 8 and peak == 1
+
+
+def test_in_the_background_probes_start_at_most_once_per_gap(monkeypatch):
+    """One at a time is not enough on its own: a probe takes ~0.1 s, so back to back
+    they still drew 128 MB/s on 1 Nov. The gap spaces their starts."""
+    t0 = time.monotonic()
+    out, _ = _run_pass(monkeypatch, pipeline.ProbeGate(gap=0.2), n=5, hold=0.01)
+    assert len(out) == 5 and time.monotonic() - t0 >= 0.8
+
+
+def test_hurry_ignores_the_gap(monkeypatch):
+    gate = pipeline.ProbeGate(gap=5.0)
+    gate.hurry(seconds=30)
+    t0 = time.monotonic()
+    out, _ = _run_pass(monkeypatch, gate, n=12, hold=0.01)
+    assert len(out) == 12 and time.monotonic() - t0 < 2
 
 
 def test_hurry_runs_at_full_speed_even_while_paused(monkeypatch):

@@ -909,19 +909,29 @@ class ProbeGate:
     concurrency that pass filled the network link (1 Nov: 12 probes at ~15 MB each,
     146 MB/s into Scout), and a folder dialog opened meanwhile took 30 s or more to
     show a directory because every lookup queued behind those reads. So the pass is
-    a background job: `background` probes at a time, none while something the user
-    is waiting on is running (`pause`/`resume`, counted, so overlapping callers
-    nest), and full speed only once the user is waiting for the result itself
-    (`hurry`, which lapses unless repeated, so leaving that screen ends it)."""
+    a background job: `background` probes at a time and at most one start every
+    `gap` seconds, none while something the user is waiting on is running
+    (`pause`/`resume`, counted, so overlapping callers nest), and full speed only
+    once the user is waiting for the result itself (`hurry`, which lapses unless
+    repeated, so leaving that screen ends it).
 
-    def __init__(self, background: int = 1, urgent: int = PROBE_WORKERS) -> None:
-        self.background, self.urgent_limit = background, urgent
+    The gap is what keeps it to a fraction of the link: one probe at a time with no
+    gap still drew 128 MB/s on 1 Nov, because a probe takes ~0.1 s and reads ~15 MB
+    (ffprobe's own read plus the mount's read-ahead)."""
+
+    def __init__(self, background: int = 1, urgent: int = PROBE_WORKERS,
+                 gap: float = 0.5) -> None:
+        self.background, self.urgent_limit, self.gap = background, urgent, gap
         self._cv = threading.Condition()
         self._active = self._paused = 0
         self._urgent_until = 0.0
+        self._next_start = 0.0
+
+    def _urgent(self) -> bool:
+        return time.monotonic() < self._urgent_until
 
     def _limit(self) -> int:
-        if time.monotonic() < self._urgent_until:
+        if self._urgent():
             return self.urgent_limit          # the user is waiting on this: beats a pause
         return 0 if self._paused else self.background
 
@@ -943,11 +953,18 @@ class ProbeGate:
         """Wait for a slot. False if `stale()` turns true first: a superseded pass
         must let its waiting workers go, not leave them parked here."""
         with self._cv:
-            while self._active >= self._limit():
+            while True:
                 if stale is not None and stale():
                     return False
-                self._cv.wait(0.25)           # also re-reads the limit as `hurry` lapses
+                urgent = self._urgent()
+                wait = 0.0 if urgent else self._next_start - time.monotonic()
+                if self._active < self._limit() and wait <= 0:
+                    break
+                # Also re-reads the limit as `hurry` lapses or a pause ends.
+                self._cv.wait(min(0.25, wait) if wait > 0 else 0.25)
             self._active += 1
+            if not urgent:
+                self._next_start = time.monotonic() + self.gap
             return True
 
     def release(self) -> None:
