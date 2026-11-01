@@ -359,13 +359,18 @@ codecs; rule as C1.
   on `mkclips.SRC_720` (chosen 2 Nov: The Wire for grain, Clone Wars for animation,
   Planet Earth II for detail at 25 fps, Clarkson's Farm at 50 fps, Halt and Catch Fire
   for dark interiors).
+- **Result, 2 Nov 2026 (bundled ffmpeg, shipped software args): 75/75 inside the 1.10
+  gate.** Output ÷ target, lowest–highest per codec across 5 clips × 5 tiers: H.264
+  0.550–0.978 (highest The Wire at GOOD), H.265 0.428–0.921, AV1 0.593–0.921. Every
+  encode undershoots; nothing indicates a re-fit at 720p. Data:
+  `~/vtc-calibration/C9-20261102/c9.json`.
 
 ### Order and effort
 
 | order | test | needs your eyes | blocks |
 |---|---|---|---|
-| 1 | C1 bundled AV1 convergence | no | C3, C8 |
-| 2 | C9 720p convergence | no | — |
+| 1 | C1 bundled AV1 convergence | no | C3, C8 · **done 2 Nov: 50/50** |
+| 2 | C9 720p convergence | no | — · **done 2 Nov: 75/75** |
 | 3 | C2 H.264 vs H.265 1080p | **yes, ~1 h** | C3, C4 |
 | 4 | C3 AV1 vs H.265 1080p | yes, ~1 h | factor change |
 | 5 | C8 AV1 pulse | yes, ~20 min | C3 adoption |
