@@ -307,8 +307,10 @@ def _land_part(part: Path, path: Path, returncode: int) -> None:
 # source 0). Without a list, negative CTS offsets carry the reorder delay, and every
 # player and ffmpeg (which encodes the tiers from the source clip) see the same
 # frames from 0.
-_PREVIEW_MUX = ["-avoid_negative_ts", "make_zero", "-use_editlist", "0",
-                "-movflags", "+faststart+negative_cts_offsets"]
+# NOT -avoid_negative_ts make_zero: with no edit list the muxer then delays every
+# frame by the reorder delay and stretches only the first back to 0, so each frame
+# after the first sat 2-4 frames late (1.7.5; measured on Crown S01E01/E02).
+_PREVIEW_MUX = ["-use_editlist", "0", "-movflags", "+faststart+negative_cts_offsets"]
 
 
 def _keyframe_at_or_before(path: Path, t: float, window: float = 15.0) -> float:
@@ -1737,7 +1739,7 @@ class Api:
                             adv.get("hevc8k"), json.dumps(adv.get("bpp") or {}, sort_keys=True),
                             adv.get("resizeHeight"))
             # The SOURCE clip depends only on which file and where we cut it.
-            clip_sig = _psig(str(first), f"{start:.3f}", f"{seglen:.3f}", "kf", "noelst")
+            clip_sig = _psig(str(first), f"{start:.3f}", f"{seglen:.3f}", "kf", "noelst2")
 
             # SOURCE panel = the source frames, PRISTINE — a stream copy when the codec
             # plays in the webview (mac: H.264/H.265; Windows: H.264), else a transcode

@@ -247,3 +247,19 @@ def test_preview_clips_need_no_edit_list_and_keep_every_frame(tmp_path):
     for p in (sample, tier):
         assert first_pts(p, False) == 0 and first_pts(p, True) == 0, p.name
     assert frames(tier) == frames(sample)
+
+    # Every frame, not just the first: the panels are seeked to one currentTime, so
+    # frame i must be displayed at the same time in both. (1.7.5 passed the checks
+    # above while every tier frame after the first sat 2 frames late.)
+    def shown_at(p):
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                              "-show_entries", "frame=pts_time", "-of", "csv=p=0", str(p)],
+                             capture_output=True, text=True).stdout.split()
+        return [float(x.strip(",")) for x in out if x.strip(",") not in ("", "N/A")]
+    a, b = shown_at(sample), shown_at(tier)
+    assert len(a) == len(b)
+    assert max(abs(x - y) for x, y in zip(a, b)) < 0.002
+    # ...and the source clip keeps the source's frame spacing (1.7.5 held the first
+    # frame for three frame durations). The last gap is left out: a copy cut with -t
+    # ends on a B-frame group whose later frames fell past the cut, in both clips alike.
+    assert all(abs((a[i + 1] - a[i]) - 1001 / 24000) < 0.002 for i in range(len(a) - 2))
