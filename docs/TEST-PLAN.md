@@ -13,6 +13,11 @@ Three parts, run at different times:
 before every build. Nothing here repeats it: this plan is for what only the real app,
 a real library or a viewer's eye can show.
 
+**Reference sources** for every calibration clip are kept, verified and read-only, in
+`/Volumes/RAID/VTC-reference/originals/` (README and MANIFEST.tsv there). VTC never
+scans a folder named `originals`, so they survive library runs; cut clips from them,
+not from the library, whose copies get re-encoded.
+
 Use a **test folder**, not the library, for anything marked *destructive*: copy 10–20
 real files into e.g. `/Volumes/RAID/VTC-test-run/` so a mistake costs copies. The
 originals in a "Replace" run are deleted or archived; that is the point of the run.
@@ -343,10 +348,15 @@ index cannot settle whether it is visible; at a 4 s window AV1 was steadier on 5
 - **Rule:** if a pulse is seen on both clips, test `--hierarchical-levels 4` (16-frame
   mini-GOP) at matched bitrate before C3's factor is adopted.
 
-### C9. 720p row — *automated, ~20 min*
+### C9. 720p row — *automated, ~1 h*
 
-The tier × codec × resolution table is thin at 720p. Run `final.py` on 720p clips for
-all three codecs; rule as C1.
+The tier × codec × resolution table is thin at 720p. Run on 720p clips for all three
+codecs; rule as C1.
+
+- **Run:** `VTC_SET=720 VTC_CODECS=av1,h265,h264 tools/calibration/c1_bundled.py WORKDIR`
+  on `mkclips.SRC_720` (chosen 2 Nov: The Wire for grain, Clone Wars for animation,
+  Planet Earth II for detail at 25 fps, Clarkson's Farm at 50 fps, Halt and Catch Fire
+  for dark interiors).
 
 ### Order and effort
 
