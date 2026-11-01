@@ -61,6 +61,10 @@ def main() -> int:
         clip = work / "clips" / f"{name}.mp4"
         if not clip.exists():
             p = T + rel
+            if not Path(p).exists():
+                print(f"MISSING {name} (not in the library any more; reported, not replaced)", flush=True)
+                res.setdefault("_missing", []).append(name) if name not in res.get("_missing", []) else None
+                continue
             dur = probe(Path(p), ffprobe).duration
             subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
                             "-ss", str(round(dur * 0.40)), "-t", "30", "-i", p,
@@ -93,6 +97,8 @@ def main() -> int:
             print(f"{key:20s} target {target:5d}k  out {kbps:7.0f}k  ratio {kbps / target:.3f}"
                   f"{'' if would_run else '  (source under target: app would skip)'}", flush=True)
     rows = [v for k, v in res.items() if not k.startswith("_")]
+    if res.get("_missing"):
+        print(f"missing source(s): {', '.join(res['_missing'])}", flush=True)
     breaches = [k for k, v in res.items() if not k.startswith("_") and v["ratio"] > GATE]
     print(f"\n{len(rows) - len(breaches)}/{len(rows)} inside the {GATE} gate"
           + (f"; breaches: {', '.join(breaches)}" if breaches else ""), flush=True)
