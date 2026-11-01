@@ -5738,20 +5738,34 @@ function swOpen(){
   $('#sw-lead').textContent = 'Measuring…';
   swRender();
   if(!(window.pywebview && window.pywebview.api.reencode_candidates)) return;
+  SW.fetch = (SW.fetch||0) + 1;          // a reopened sheet ends the old loop
+  swFetch(SW.fetch);
+}
+// Ask until the library is measured, then show the whole list: a partial list is
+// not an answer (Simon, 1 Nov). The probe pass runs at full speed while this asks.
+function swFetch(gen){
   Promise.resolve(window.pywebview.api.reencode_candidates(
       Object.assign({adv: window.ADV||{}, outputDir: window.__outputDir||''}, answers)))
     .then(r=>{
       if(!r || r.error) return;
+      if(gen !== SW.fetch || !$('#sw-sheet').classList.contains('on')) return;   // they left
+      if(!r.measured){
+        const done = window.__vtcProbed || 0, total = (SRC && SRC.files) || 0;
+        $('#sw-lead').textContent = 'Measuring your library'
+          + (done && total ? ` — ${done.toLocaleString()} of ${total.toLocaleString()} files so far` : '')
+          + '. The list appears when it is complete.';
+        setTimeout(()=>swFetch(gen), 1000);
+        return;
+      }
       SW.rows = r.files || []; SW.measured = !!r.measured; SW.jobs = r.jobs || 1;
       // Drop any pick that is no longer a candidate (settings changed under it),
       // so a stale tick can't quietly force software on a file we won't touch.
       const live = new Set(SW.rows.map(x=>x.path));
       [...SW.picked].forEach(p=>{ if(!live.has(p)) SW.picked.delete(p); });
       swSync();
-      $('#sw-lead').textContent = SW.measured
-        ? `${SW.rows.length.toLocaleString()} file${SW.rows.length===1?'':'s'} would be re-encoded. `
-          + 'Tick the ones worth the extra time — everything else stays on the fast hardware encoder.'
-        : 'Still measuring your library, so this list may grow. Tick what you can see; you can come back.';
+      $('#sw-lead').textContent =
+        `${SW.rows.length.toLocaleString()} file${SW.rows.length===1?'':'s'} would be re-encoded. `
+        + 'Tick the ones worth the extra time — everything else stays on the fast hardware encoder.';
       swRender();
     }).catch(()=>{});
 }
@@ -6083,10 +6097,13 @@ function mrFoot(){
 function mrAll(){ mrLead(); mrPicks(); }
 function mrStopPoll(){ if(MR.poll){ clearTimeout(MR.poll); MR.poll=null; } }
 // While the probe pass is still running the count is a floor, not a total — so
-// keep asking until it settles rather than leaving a stale number on screen.
+// keep asking until it settles rather than leaving a stale number on screen. No
+// cap on the asks: the pass runs at full speed while this sheet asks, but on a big
+// folder that can still take longer than any fixed number of tries (it used to
+// stop after 90 s and leave "everything found so far" up).
 function mrPoll(){
   mrStopPoll();
-  if(!MR.data || MR.data.measured || MR.tries>60) return;
+  if(!MR.data || MR.data.measured) return;
   MR.poll = setTimeout(()=>{
     MR.tries++;
     modernFetch().then(r=>{

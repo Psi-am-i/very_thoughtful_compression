@@ -370,11 +370,9 @@ _CODECS = [OutCodec.H264, OutCodec.H265, OutCodec.AV1, None]   # 3=VVC, still un
 # the mac webview plays H.265, but Windows WebView2 has no HEVC decoder, so preview
 # in H.264 there or the tier panels are black. The output codec is unaffected.
 _PREVIEW_CODEC = OutCodec.H265 if sys.platform == "darwin" else OutCodec.H264
-# A file worth showing at Excellent/Insane is usually above 7–14 GB (Simon, 27 Oct):
-# the probe pass moves the previews to the first re-encodable file this big.
-PREVIEW_EARLY_BYTES = 7_000_000_000
 # The preview file is looked for among this many of the folder's largest files,
-# probed one at a time, before the background pass measures the rest.
+# probed one at a time, before the background pass measures the rest. (A file worth
+# showing at Excellent/Insane is usually above 7–14 GB: Simon, 27 Oct.)
 PREVIEW_SEARCH_MAX = 40
 # Below this many lines (720p), a preview sample shows nothing worth comparing:
 # the bitrate floor sits above most SD sources, so every tier is the same file.
@@ -1379,6 +1377,11 @@ class Api:
         # yields: one probe at a time, none while a file dialog is open or previews
         # are encoding, full speed only while the start step waits for it.
         self._probe_gate = pipeline.ProbeGate()
+        # Held while the probe results or the automatic preview file are checked and
+        # written, so a superseded pass can't write between its stale() check and
+        # the newer pass clearing them, and a folder change can't interleave with a
+        # preview move (review, 2 Nov).
+        self._probe_lock = threading.Lock()
         self._runs_active = 0             # run workers alive; the history is not edited under them
         self._run_lock = threading.Lock()
         self._preview_gen = 0              # bumped whenever previews are (re)requested;
@@ -1455,12 +1458,21 @@ class Api:
         alongside it would starve. Both stages carry a generation so an older pass
         can't publish over a newer one's results. `previews`: start them (a new
         folder) even if the search finds no candidate."""
-        self._probes, self._probed_for = [], None
-        self._scan_gen += 1
-        self._probe_gen += 1
+        with self._probe_lock:
+            self._probed_for, self._probes = None, []   # "unmeasured" before "empty"
+            self._scan_gen += 1
+            self._probe_gen += 1
         threading.Thread(target=self._scan_and_probe,
                          args=(src, self._scan_gen, self._probe_gen, previews),
                          daemon=True).start()
+
+    def _hurry_probes(self) -> None:
+        """Full speed for the probe pass while a screen is waiting on its result. Each
+        call holds it for 10 s, so a screen asking every second or so keeps it and
+        leaving that screen ends it; 10 s rather than 3 covers an estimate that takes
+        a few seconds to compute between asks on a large library."""
+        if self._src is not None and self._probed_for != self._src:
+            self._probe_gate.hurry(10.0)
 
     def _scan_and_probe(self, src: Path, scan_gen: int, probe_gen: int, previews: bool) -> None:
         files = self._scan_folder(src, scan_gen)
@@ -1670,11 +1682,12 @@ class Api:
         if not picked:
             return None
         src = Path(picked[0])
-        self._src = src
-        self._probes, self._probed_for = [], None
+        with self._probe_lock:
+            self._src = src
+            self._probed_for, self._probes = None, []
+            self._sample = self._auto_sample = None   # a sample from the last folder is not this one's
         self._total_files, self._total_tb, self._ignored = 0, 0.0, 0
         self._preview_start = 0.0         # new folder -> sample from the middle again
-        self._sample = self._auto_sample = None   # a sample from the last folder is not this one's
         # Count files in the BACKGROUND. On a large library the walk takes seconds;
         # doing it inline froze the "Choose media folder" button with no feedback, so
         # people clicked again and reopened the dialog. Return the path immediately so
@@ -1973,14 +1986,18 @@ class Api:
         # The preview file, from the walk's sizes: a file worth showing at the top
         # tiers is usually 7 GB or more (Simon, 27 Oct), and the largest one that a
         # run would re-encode is the one _preview_largest would settle on anyway.
-        # One at a time and ungated: it is a handful of probes, and the user is
-        # looking at the empty panels.
+        # Through the gate like the rest: one at a time, held while a dialog is
+        # open. It usually stops within a few files, so the gap costs a second or
+        # two of empty panels at most.
         searched: set[Path] = set()
         if self._sample is None:
             for path, _size in sorted(files, key=lambda e: -e[1])[:PREVIEW_SEARCH_MAX]:
-                if stale():
+                if not self._probe_gate.acquire(stale):
                     return
-                info = probe(path, FFPROBE)
+                try:
+                    info = probe(path, FFPROBE)
+                finally:
+                    self._probe_gate.release()
                 searched.add(path)
                 done += 1
                 if _take(info) and self._comparable(sample_cfg, info):
@@ -2002,25 +2019,30 @@ class Api:
                                  daemon=True).start()
 
         rest = [p for p, _size in files if p not in searched]
+        # No move mid-pass: if none of the largest files can show the tiers apart,
+        # the end of the pass picks the largest one that can (_preview_largest), so
+        # the previews move at most once and land on the largest such file. (Moving
+        # to the first one of 7 GB or more mid-pass could strand them on a smaller
+        # file than one probed later; review, 2 Nov.)
         for info in pipeline.probe_many(cfg, rest, stale=stale, gate=self._probe_gate):
             done += 1
-            if _take(info):
-                # The search covers the largest files only; a big comparable file
-                # beyond them still moves the previews as soon as it is measured.
-                if (not early and probes[-1][1] >= PREVIEW_EARLY_BYTES
-                        and self._comparable(sample_cfg, info)):
-                    early = self._move_preview(src, info.path, "first comparable file ≥ 7 GB")
+            _take(info)
             if done % 25 == 0:
-                self._probes = list(probes)   # publish a measured-so-far sample
+                with self._probe_lock:
+                    if stale():
+                        return
+                    self._probes = list(probes)   # publish a measured-so-far sample
                 if self.window:
                     self.window.evaluate_js(f"window.__vtcProbeProgress && window.__vtcProbeProgress({done})")
-        if not stale():
+        with self._probe_lock:
+            if stale():
+                return
             self._probes, self._probed_for = probes, src
-            log.info("probed %d file(s) under %s", len(probes), src)
-            if self.window:
-                self.window.evaluate_js("window.__vtcProbesReady && window.__vtcProbesReady()")
-            if not early:
-                self._preview_largest(src, probes, sample_cfg)
+        log.info("probed %d file(s) under %s", len(probes), src)
+        if self.window:
+            self.window.evaluate_js("window.__vtcProbesReady && window.__vtcProbesReady()")
+        if not early:
+            self._preview_largest(src, probes, sample_cfg)
 
     @staticmethod
     def _comparable(cfg: RunConfig, info) -> bool:
@@ -2065,13 +2087,14 @@ class Api:
     def _move_preview(self, src: Path, path: Path, why: str) -> bool:
         """Regenerate the previews on `path` unless the user picked a sample.
         True when the previews are now on `path`."""
-        if self._sample is not None or self._src != src:
-            return False
-        if path == self._auto_sample:
-            return True
-        self._auto_sample = path
+        with self._probe_lock:
+            if self._sample is not None or self._src != src:
+                return False
+            if path == self._auto_sample:
+                return True
+            self._auto_sample = path
+            self._preview_gen += 1
         log.info("preview sample -> %s: %s", why, path.name)
-        self._preview_gen += 1
         threading.Thread(target=self._preview_worker,
                          args=(src, self._preview_codec, self._preview_gen), daemon=True).start()
         return True
@@ -2100,6 +2123,7 @@ class Api:
         Whatever they leave is deferred, not dismissed — the next run carries on
         down the same worst-first list.
         """
+        self._hurry_probes()               # the sheet waits for the full count
         if self._src is None:
             return {"error": "no folder"}
         try:
@@ -2438,8 +2462,8 @@ class Api:
         answers = {"dest": 0, **(answers or {})}
         # The start step asks with `urgent` while it waits for the exact estimate: the
         # probe pass runs at full speed for as long as it keeps asking (Simon, 1 Nov).
-        if answers.pop("urgent", False) and self._probed_for != self._src:
-            self._probe_gate.hurry()
+        if answers.pop("urgent", False):
+            self._hurry_probes()
         try:
             config = build_config(self._src, answers)
         except ValueError as e:
@@ -2569,6 +2593,7 @@ class Api:
         pass, so it reports `measured` and lets the UI say when it is still
         counting rather than showing a half-empty list as if it were the answer.
         """
+        self._hurry_probes()               # the sheet waits for the full list
         if self._src is None:
             return {"error": "no folder"}
         try:
