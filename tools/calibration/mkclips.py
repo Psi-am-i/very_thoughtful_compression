@@ -5,10 +5,10 @@ SRC = {
  'PandP':     'Pride and Prejudice (1995)/Season 01/Pride and Prejudice (1995) - S01E01 - Episode 1 [HDTV-1080p][AC3 2.0][x264].mp4',
  'Moscow':    'A Gentleman in Moscow/Season 01/A Gentleman in Moscow (2024) - S01E01 - A Master of Circumstance [WEBDL-1080p][EAC3 5.1][h264]-FLUX copy.mp4',
  'Curb':      'Curb Your Enthusiasm/Season 01/Curb Your Enthusiasm (2000) - S01E01 - The Pants Tent [WEBDL-1080p][AC3 2.0][h264]-ELEVATE.mp4',
- 'ObiWan':    'Obi-Wan Kenobi/Season 01/Obi-Wan Kenobi (2022) - S01E01 - Part I [WEBDL-1080p][EAC3 Atmos 5.1][h264]-KOGi.mp4',
- 'XMen97':    "X-Men '97 (2024) {tvdb-412432}/Season 01/X-Men '97 (2024) - S01E01 - To Me My X-Men [WEBDL-1080p][EAC3 5.1][h264]-TURG.mkv",
+ 'ObiWan':    'Obi-Wan Kenobi/Season 01/Obi-Wan Kenobi (2022) - S01E01 - Part I [WEBDL-1080p][EAC3 Atmos 5.1][h264]-KOGi.mp4',   # deleted from the library (Simon, 2 Nov 2026): no source
+ 'XMen97':    "X-Men '97 (2024) {tvdb-412432}/Season 01/X-Men '97 (2024) - S01E01 - To Me My X-Men [WEBDL-1080p][EAC3 5.1][h264]-TURG.mp4",   # VTC remuxed it to MP4 on 31 Oct (stream copy: same video)
  'Rehearsal': 'The Rehearsal/Season 01/The Rehearsal (2022) - S01E01 - Orange Juice No Pulp [WEBDL-1080p][EAC3 5.1][h264]-NTb.mp4',
- 'RedDwarf':  'Red Dwarf/Season 03/Red Dwarf (1988) - S03E01 - Backwards [Bluray-1080p][DTS 2.0][x264]-latency.mp4',
+ 'RedDwarf':  'Red Dwarf/Season 03/Red Dwarf (1988) - S03E01 - Backwards [Bluray-1080p][DTS 2.0][x264]-latency.mp4',   # every Red Dwarf episode was re-encoded by VTC 1.7.2 on 30 Oct (delete original): no source
 }
 for name, rel in SRC.items():
     p = T + rel
