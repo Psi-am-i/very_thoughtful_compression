@@ -11,6 +11,16 @@ SRC = {
  'RedDwarf':  'Red Dwarf/Season 03/Red Dwarf (1988) - S03E01 - Backwards [Bluray-1080p][DTS 2.0][x264]-latency.mp4',   # every Red Dwarf episode was re-encoded by VTC 1.7.2 on 30 Oct (delete original): no source
  'TwinPeaks': 'Twin Peaks/Season 01/twin.peaks.s01e01.1080p.bluray.x264-reward.mkv',   # grainy Blu-ray in Red Dwarf's place (Simon, 2 Nov 2026); 1440x1080
 }
+# TEST-PLAN C9: the 720p set (chosen 2 Nov 2026 for different content; all original
+# H.264 at the time, checked for VTC tags). Copies of every source are kept under
+# /Volumes/RAID/VTC-reference/originals/, which VTC never scans.
+SRC_720 = {
+ 'Wire720':     'The Wire/Season 01/The Wire (2002) - S01E01 - The Target [Bluray-720p][DTS 5.1][x264]-REWARD.mp4',
+ 'CloneWars720': 'Star Wars The Clone Wars/Season 01/Star Wars - The Clone Wars (2008) - S01E01 - Ambush [HDTV-720p][AAC 2.0][x264].mp4',
+ 'PlanetEarth720': 'Planet Earth II/Season 01/Planet Earth II (2016) - S01E01 - Islands [HDTV-720p][AAC 2.0][x264].mp4',
+ 'Farm720':     "Clarksons Farm/Season 01/Clarkson's Farm (2021) - S01E01 - Tractoring [WEBRip-720p][AAC 2.0][x264]-GalaxyTV.mp4",
+ 'Halt720':     'Halt and Catch Fire/Season 01/Halt and Catch Fire (2014) - S01E01 - I O [WEBDL-720p][AC3 5.1][h264]-ABH.mp4',
+}
 for name, rel in SRC.items():
     p = T + rel
     if not os.path.exists(p):
