@@ -2,8 +2,9 @@
 
 Three parts, run at different times:
 
-- **A — per build.** The changes in one build, once each: A0 for the 27 Oct 2026
-  build (v1.5.0 and later commits), A1–A6 for the 7 Oct 2026 build.
+- **A — per build.** The changes in one build, once each: A00 for the 28 Oct – 2 Nov
+  2026 builds (v1.6.0 – v1.7.7), A0 for the 27 Oct 2026 build (v1.5.0 and later
+  commits), A1–A6 for the 7 Oct 2026 build.
 - **B — every build.** A smoke test of the paths that lose files or hang if they break.
 - **C — codec quality.** The open H.264 / H.265 / AV1 questions, in the order they
   depend on each other, each with its decision rule written before the test runs.
@@ -20,6 +21,61 @@ Mark each line `✅`, `❌` + what happened, or `–` (not run). A `❌` with no
 be fixed.
 
 ---
+
+## A00. The 28 Oct – 2 Nov 2026 builds (v1.6.0 `5aaede6` … v1.7.7)
+
+### A00.1 Resume after quitting (v1.7.4)
+
+| # | Do | Expect |
+|---|---|---|
+| A00.1.1 | Start a run, close the window while a file encodes, relaunch | "Continue previous run?" offered. ✅ 1 Nov (Simon, on a test clip) |
+| A00.1.2 | Start a run, **Abort**, relaunch | No offer |
+| A00.1.3 | Interrupt a run on the RAID; relaunch with the RAID unmounted | No offer, nothing lost; mount it, relaunch: offered |
+
+### A00.2 Preview wipe lines up (v1.7.6)
+
+| # | Do | Expect |
+|---|---|---|
+| A00.2.1 | Sample an **MKV** source; open the side-by-side wipe; pause and step 10 frames | Both halves change on the same frame every step |
+| A00.2.2 | The same on an **MP4** source, then with H.264, and with Software | Same |
+| A00.2.3 | Play the wipe for the whole clip | No half visibly behind the other |
+| A00.2.4 | Any panel black, or refusing to play | ❌ with the source's name: the clips now carry their B-frame delay as negative CTS offsets with no edit list, which WKWebView has not been seen playing yet |
+
+### A00.3 Background scan yields to the user (v1.7.7)
+
+| # | Do | Expect |
+|---|---|---|
+| A00.3.1 | Pick `/Volumes/RAID/Stash/Files/A`, then at once open another folder dialog and click through a few folders | Each folder shows at normal speed (it took 30 s or more in v1.7.6) |
+| A00.3.2 | Watch the previews | They appear within seconds, on a large file that shows the tiers apart; the log says `preview sample -> largest comparable file` |
+| A00.3.3 | Walk the steps; Activity Monitor → Network | Received stays around a quarter of the link (~35 MB/s), not ~150 MB/s |
+| A00.3.4 | Reach Start before the count finishes | "Evaluating your library…" counts up fast; Start enables only once measured; asking to start when ready works |
+| A00.3.5 | Change an ignore rule mid-walkthrough | Rescans; previews move only if the chosen file changed |
+| A00.3.6 | Pick a sample yourself, then change an ignore rule | Your sample stays |
+
+### A00.4 Software landing and review copies (v1.6.0)
+
+| # | Do | Expect |
+|---|---|---|
+| A00.4.1 | Software H.265 run on the test folder | A result smaller than the source but short of the saving bar is kept in an `encode review` folder beside its original, as `<name> - VTC review copy.<ext>`, with README.txt and cover.jpg; the original is untouched |
+| A00.4.2 | The report | Keep new / Keep original per review file; each works; the folder goes once nothing in it is left to decide |
+| A00.4.3 | A result larger than the source | Discarded, as before |
+
+### A00.5 Audio step (v1.7.0 – v1.7.1)
+
+| # | Do | Expect |
+|---|---|---|
+| A00.5.1 | A folder with DTS / TrueHD films, reach the AUDIO step | Table of the library's soundtracks by main codec, with what this run does to each |
+| A00.5.2 | *Convert lossless*, finish, Confirm | Confirm names the audio change; Start works |
+| A00.5.3 | Run one such file, delete-original destination | Picture as expected; lossless track converted; the original archived, not deleted |
+| A00.5.4 | Stereo switch on, a file with no stereo track | AAC 2.0 "Stereo" added; a file that has one gets none |
+
+### A00.6 Previews (v1.7.2 – v1.7.3)
+
+| # | Do | Expect |
+|---|---|---|
+| A00.6.1 | Captions on every panel | Readable on light and dark frames |
+| A00.6.2 | Drag the position slider to the start and the end | Samples come from there; no button clipped |
+| A00.6.3 | Move the slider twice quickly | Every tier panel fills; none reports "no packets" |
 
 ## A0. The 27 Oct 2026 build (v1.5.0: `2d3be21` … `afcf070`)
 
@@ -43,7 +99,7 @@ smaller, so a 25% bar keeps a file 22.5% smaller (`RunConfig.keep_ratio`,
 
 | # | Do | Expect |
 |---|---|---|
-| A0.2.1 | Pick a folder, no sample chosen | Previews start on the first file, then move to the **largest** file once the folder is probed |
+| A0.2.1 | Pick a folder, no sample chosen | Previews start on the first file, then move to the **largest** file once the folder is probed. *From v1.7.7 they start on the largest file that shows the tiers apart: see A00.3.2* |
 | A0.2.2 | Answer Codec = H.264, Encoder = Software | Preview samples are H.264 and software-encoded |
 | A0.2.3 | In the preview panel, switch **Hardware / Software** | Samples regenerate with that encoder; the walkthrough answers no longer move them |
 | A0.2.4 | **Start over** | The previews follow the walkthrough again |
@@ -194,7 +250,11 @@ scripts are in `tools/calibration/`):
 The AV1 band was fitted on SVT-AV1 v4.1.0; the app ships **v4.2.0**. If the band
 shifted, every AV1 tier is wrong before any comparison starts.
 
-- **Run:** `final.py` with the bundled `ffmpeg` on the 8 clips × 5 tiers.
+- **Run:** `tools/calibration/c1_bundled.py WORKDIR` (2 Nov). Not `final.py`: it writes
+  its own `-svtav1-params` without `enable-variance-boost`, which ships and roughly
+  doubles AV1's rate at a given CRF, so it no longer measures the shipped encoder.
+  `c1_bundled.py` builds every encode with `encode.build_video_args` and the
+  installed app's ffmpeg, and cuts the 8 clips itself.
 - **Rule:** 40/40 inside the 1.10 gate → band stands. Any breach → re-fit
   (`grid.py` + `analyze.py`, ~25 min) before C3.
 
