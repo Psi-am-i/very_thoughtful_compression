@@ -299,6 +299,18 @@ def _land_part(part: Path, path: Path, returncode: int) -> None:
         pass
 
 
+# How every preview clip (source and tiers) is written: with NO edit list. A copy cut
+# carries one to hide the frames before the cut, and a B-frame encode carries one for
+# its reorder delay (VideoToolbox H.265: 2 frames). Players differ on edit lists, so
+# each clip's first shown frame differed by the list's length and the wipe sat a
+# frame or two off (Simon, 1 Nov; measured: tiers 0.083 s late with the list ignored,
+# source 0). Without a list, negative CTS offsets carry the reorder delay, and every
+# player and ffmpeg (which encodes the tiers from the source clip) see the same
+# frames from 0.
+_PREVIEW_MUX = ["-avoid_negative_ts", "make_zero", "-use_editlist", "0",
+                "-movflags", "+faststart+negative_cts_offsets"]
+
+
 def _keyframe_at_or_before(path: Path, t: float, window: float = 15.0) -> float:
     """Time of the last video keyframe at or before `t` (looking back `window`
     seconds), or `t` itself if none is found — a stream-copy cut there needs no
@@ -1725,14 +1737,14 @@ class Api:
                             adv.get("hevc8k"), json.dumps(adv.get("bpp") or {}, sort_keys=True),
                             adv.get("resizeHeight"))
             # The SOURCE clip depends only on which file and where we cut it.
-            clip_sig = _psig(str(first), f"{start:.3f}", f"{seglen:.3f}", "kf")
+            clip_sig = _psig(str(first), f"{start:.3f}", f"{seglen:.3f}", "kf", "noelst")
 
             # SOURCE panel = the source frames, PRISTINE — a stream copy when the codec
             # plays in the webview (mac: H.264/H.265; Windows: H.264), else a transcode
             # to H.264 only so the tile isn't black. Never re-encoded for its own sake: a
-            # quality comparison needs the real source as its reference. The copy carries
-            # an mp4 edit list; cut on a keyframe it is whole frames (the B-frame delay),
-            # and the front end still nudges any residue (see pvAlignPaused).
+            # quality comparison needs the real source as its reference. Written with no
+            # edit list (_PREVIEW_MUX); the front end still nudges any residue (see
+            # pvAlignPaused).
             sample = pdir / f"source__{clip_sig}.mp4"
             # Probing over a network share can take seconds, long enough for a newer
             # request to arrive: re-check before cutting (31 Oct: two workers cut the
@@ -1750,8 +1762,10 @@ class Api:
                     # lead-in with an edit list that starts part-way through a frame, so
                     # the source's frames sat ~half a frame off the tiers' grid and the
                     # wipe showed a frame's difference about half the time (Simon, 31
-                    # Oct; measured: media_time 119.5 frames). From the keyframe itself
-                    # only the whole-frame B-frame delay remains.
+                    # Oct; measured: media_time 119.5 frames). The 0.1 ms margin below
+                    # keeps the seek on this keyframe where the container rounds its
+                    # times (MKV: milliseconds); with no edit list, the frames it would
+                    # have hidden are kept, and the tiers are encoded from this clip.
                     cut = _keyframe_at_or_before(first, start)
                 else:
                     svargs = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
@@ -1760,7 +1774,7 @@ class Api:
                 r = encode.run_tracked(
                     [FFMPEG, "-y", "-v", "error", "-ss", f"{cut + 0.0001:.4f}", "-i", str(first),
                      "-t", f"{seglen:.3f}", "-map", "0:v:0", *svargs, "-an",
-                     "-movflags", "+faststart", str(part)],
+                     *_PREVIEW_MUX, str(part)],
                     stdin=subprocess.DEVNULL, capture_output=True, text=True,
                     **TEXT_UTF8)
                 _land_part(part, sample, r.returncode)
@@ -1845,8 +1859,13 @@ class Api:
                         _t0 = _time.monotonic()
                         part = _part(out)
                         rr = encode.run_tracked(
-                            [FFMPEG, "-y", "-v", "error", "-i", str(sample), *vargs, "-an",
-                             "-movflags", "+faststart", str(part)],
+                            [FFMPEG, "-y", "-v", "error", "-i", str(sample), *vargs,
+                             # One tier frame per source-clip frame. The hardware H.265
+                             # args force CFR, which duplicates or drops frames wherever
+                             # the clip's timestamps are uneven (any MKV source: they
+                             # are rounded to the millisecond), shifting the wipe.
+                             "-fps_mode", "passthrough", "-an",
+                             *_PREVIEW_MUX, str(part)],
                             stdin=subprocess.DEVNULL, capture_output=True, text=True,
                             **TEXT_UTF8)
                         _land_part(part, out, rr.returncode)

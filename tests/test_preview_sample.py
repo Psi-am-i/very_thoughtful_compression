@@ -210,3 +210,40 @@ def test_source_cut_on_keyframe_has_whole_frame_edit_list(tmp_path):
     frac = lambda p: (_elst_media_time(p) / 24000 / frame) % 1
     assert min(frac(tmp_path / "new.mp4"), 1 - frac(tmp_path / "new.mp4")) < 0.05
     assert 0.05 < frac(tmp_path / "old.mp4") < 0.95   # the old cut really was mid-frame
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_preview_clips_need_no_edit_list_and_keep_every_frame(tmp_path):
+    """1 Nov: the wipe was still a frame or two off. Tier encodes carried a B-frame
+    edit list (2 frames) that the source copy did not, and CFR output duplicated
+    frames wherever an MKV source's millisecond timestamps were uneven. Every clip
+    must show the same first frame whether a player obeys edit lists or not, and a
+    tier must have exactly the source clip's frames."""
+    import subprocess
+    from vtc.webapp import _PREVIEW_MUX, _keyframe_at_or_before
+    src = tmp_path / "src.mkv"                      # MKV: millisecond timestamps
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24000/1001:d=10",
+                    "-c:v", "libx264", "-g", "48", "-bf", "2", "-pix_fmt", "yuv420p", str(src)], check=True)
+    cut = _keyframe_at_or_before(src, 5.3)
+    sample, tier = tmp_path / "source.mp4", tmp_path / "tier.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{cut + 0.0001:.4f}", "-i", str(src), "-t", "2",
+                    "-map", "0:v:0", "-c:v", "copy", "-an", *_PREVIEW_MUX, str(sample)], check=True)
+    # B-frames and forced CFR, as the hardware H.265 args have; passthrough must win.
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(sample), "-c:v", "libx264", "-bf", "2",
+                    "-fps_mode", "cfr", "-fps_mode", "passthrough", "-an", *_PREVIEW_MUX, str(tier)],
+                   check=True)
+
+    def first_pts(p, ignore):
+        out = subprocess.run(["ffprobe", "-v", "error", *(["-ignore_editlist", "1"] if ignore else []),
+                              "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+                              "-of", "csv=p=0", str(p)], capture_output=True, text=True).stdout.split()
+        return min(float(x) for x in out)
+
+    def frames(p):
+        return int(subprocess.run(["ffprobe", "-v", "error", "-count_packets", "-select_streams", "v:0",
+                                   "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", str(p)],
+                                  capture_output=True, text=True).stdout.strip())
+
+    for p in (sample, tier):
+        assert first_pts(p, False) == 0 and first_pts(p, True) == 0, p.name
+    assert frames(tier) == frames(sample)
