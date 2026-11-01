@@ -1,6 +1,8 @@
-"""Which file the previews are cut from (Simon, 27 Oct): the first file of 7 GB or
-more that a run would re-encode, as soon as the probe pass measures it; otherwise,
-at the end of the pass, the largest re-encodable file, then the largest overall."""
+"""Which file the previews are cut from: the largest file that can show the tiers
+apart, found from the walk's sizes by probing the largest files one at a time
+before the background pass (1 Nov; the 27 Oct rule took the first file of 7 GB or
+more the pass happened to reach); otherwise, at the end of the pass, the largest
+re-encodable file, then the largest overall."""
 from __future__ import annotations
 
 import shutil
@@ -30,8 +32,10 @@ def _probe_pass(monkeypatch, tmp: Path, infos: list[MediaInfo]) -> list[tuple[st
     api = webapp.Api()
     api._adv = {}                      # app defaults, not this Mac's saved settings
     api._src = tmp
-    monkeypatch.setattr(webapp.pipeline, "iter_video_files", lambda cfg: iter(()))
-    monkeypatch.setattr(webapp.pipeline, "probe_many", lambda cfg, files, stale=None: iter(infos))
+    by_path = {i.path: i for i in infos}
+    monkeypatch.setattr(webapp, "probe", lambda path, ffprobe=None: by_path[path])
+    monkeypatch.setattr(webapp.pipeline, "probe_many",
+                        lambda cfg, files, stale=None, **kw: iter([by_path[f] for f in files]))
 
     class _NoThread:
         def __init__(self, target=None, args=(), daemon=None):
@@ -39,16 +43,35 @@ def _probe_pass(monkeypatch, tmp: Path, infos: list[MediaInfo]) -> list[tuple[st
         def start(self):
             pass
     monkeypatch.setattr(webapp.threading, "Thread", _NoThread)
-    api._warm_probes(tmp)
+    api._warm_probes(tmp, files=[(i.path, i.path.stat().st_size) for i in infos])
     return [m[0] for m in moves]
 
 
-def test_first_big_reencodable_file_wins_and_previews_move_once(monkeypatch, tmp_path):
+def test_largest_reencodable_file_wins_and_previews_move_once(monkeypatch, tmp_path):
     infos = [_info(tmp_path, "small.mp4", 2 * GB, "h264", 20),
              _info(tmp_path, "big-hevc.mkv", 20 * GB, "hevc", 20),   # modern: left alone
              _info(tmp_path, "big-h264.mkv", 8 * GB, "h264", 30),
              _info(tmp_path, "bigger-h264.mkv", 12 * GB, "h264", 30)]
-    assert _probe_pass(monkeypatch, tmp_path, infos) == ["big-h264.mkv"]
+    assert _probe_pass(monkeypatch, tmp_path, infos) == ["bigger-h264.mkv"]
+
+
+def test_the_search_probes_only_the_largest_files_until_one_fits(monkeypatch, tmp_path):
+    """The candidate search must not turn into a second full pass: it stops at the
+    first fit, largest first, and the background pass skips what it measured."""
+    infos = [_info(tmp_path, f"f{i:02d}.mkv", (i + 1) * GB, "h264", 30) for i in range(10)]
+    searched, passed = [], []
+    by_path = {i.path: i for i in infos}
+    api = webapp.Api()
+    api._adv = {}
+    api._src = tmp_path
+    monkeypatch.setattr(webapp, "probe", lambda path, ffprobe=None: (searched.append(path.name), by_path[path])[1])
+    monkeypatch.setattr(webapp.pipeline, "probe_many",
+                        lambda cfg, files, stale=None, **kw: (passed.extend(f.name for f in files), iter([by_path[f] for f in files]))[1])
+    monkeypatch.setattr(api, "_move_preview", lambda src, path, why: True)
+    api._warm_probes(tmp_path, files=[(i.path, i.path.stat().st_size) for i in infos])
+    assert searched == ["f09.mkv"]
+    assert "f09.mkv" not in passed and len(passed) == 9
+    assert len(api._probes) == 10
 
 
 def test_bloated_modern_files_count_when_that_option_is_on(monkeypatch, tmp_path):
@@ -80,10 +103,11 @@ def test_a_sample_the_user_picked_is_never_moved(monkeypatch, tmp_path):
     api._adv = {}
     api._src = tmp_path
     api._sample = tmp_path / "mine.mp4"
-    monkeypatch.setattr(webapp.pipeline, "iter_video_files", lambda cfg: iter(()))
-    monkeypatch.setattr(webapp.pipeline, "probe_many", lambda cfg, files, stale=None: iter(infos))
+    by_path = {i.path: i for i in infos}
+    monkeypatch.setattr(webapp.pipeline, "probe_many",
+                        lambda cfg, files, stale=None, **kw: iter([by_path[f] for f in files]))
     monkeypatch.setattr(webapp.threading, "Thread", lambda **k: (_ for _ in ()).throw(AssertionError))
-    api._warm_probes(tmp_path)
+    api._warm_probes(tmp_path, files=[(i.path, i.path.stat().st_size) for i in infos])
     assert api._auto_sample is None
 
 

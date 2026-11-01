@@ -373,6 +373,9 @@ _PREVIEW_CODEC = OutCodec.H265 if sys.platform == "darwin" else OutCodec.H264
 # A file worth showing at Excellent/Insane is usually above 7–14 GB (Simon, 27 Oct):
 # the probe pass moves the previews to the first re-encodable file this big.
 PREVIEW_EARLY_BYTES = 7_000_000_000
+# The preview file is looked for among this many of the folder's largest files,
+# probed one at a time, before the background pass measures the rest.
+PREVIEW_SEARCH_MAX = 40
 # Below this many lines (720p), a preview sample shows nothing worth comparing:
 # the bitrate floor sits above most SD sources, so every tier is the same file.
 PREVIEW_MIN_LINES = 720
@@ -1372,6 +1375,10 @@ class Api:
         self._util_rows: dict = {}
         self._scan_gen = 0
         self._probe_gen = 0
+        # The background probe pass runs while the user is still choosing, so it
+        # yields: one probe at a time, none while a file dialog is open or previews
+        # are encoding, full speed only while the start step waits for it.
+        self._probe_gate = pipeline.ProbeGate()
         self._runs_active = 0             # run workers alive; the history is not edited under them
         self._run_lock = threading.Lock()
         self._preview_gen = 0              # bumped whenever previews are (re)requested;
@@ -1441,14 +1448,24 @@ class Api:
             previews = True
         return {"ok": True, "rescanned": rescanned, "previews": previews}
 
-    def _rescan(self, src: Path) -> None:
-        """Recount and re-probe `src` under the current rules. Both workers carry a
-        generation so an older one can't publish over a newer one's results."""
+    def _rescan(self, src: Path, previews: bool = False) -> None:
+        """Recount and re-probe `src` under the current rules: walk the folder, find
+        the preview file, then measure the rest in the background. In that order,
+        on one thread: the walk is all directory lookups, which a probe pass running
+        alongside it would starve. Both stages carry a generation so an older pass
+        can't publish over a newer one's results. `previews`: start them (a new
+        folder) even if the search finds no candidate."""
         self._probes, self._probed_for = [], None
         self._scan_gen += 1
         self._probe_gen += 1
-        threading.Thread(target=self._scan_folder, args=(src, self._scan_gen), daemon=True).start()
-        threading.Thread(target=self._warm_probes, args=(src, self._probe_gen), daemon=True).start()
+        threading.Thread(target=self._scan_and_probe,
+                         args=(src, self._scan_gen, self._probe_gen, previews),
+                         daemon=True).start()
+
+    def _scan_and_probe(self, src: Path, scan_gen: int, probe_gen: int, previews: bool) -> None:
+        files = self._scan_folder(src, scan_gen)
+        if files is not None:
+            self._warm_probes(src, probe_gen, files, previews)
 
     def history_info(self):
         """Entry count + path of the processing history for the current folder.
@@ -1570,6 +1587,16 @@ class Api:
 
     # -- folder pick + fast scan -------------------------------------------------
     def _file_dialog(self, *args, **kwargs):
+        """A native file dialog, with the background probe pass held while it is open:
+        the dialog lists folders on the same network share, and every lookup it makes
+        queued behind the probes' reads (1 Nov: 30 s or more to show a directory)."""
+        self._probe_gate.pause()
+        try:
+            return self._file_dialog_now(*args, **kwargs)
+        finally:
+            self._probe_gate.resume()
+
+    def _file_dialog_now(self, *args, **kwargs):
         """Show a native file dialog safely across platforms.
 
         js_api methods run on pywebview's MTA worker thread (so a slow bridge call
@@ -1609,7 +1636,7 @@ class Api:
         # (which is exactly why both Select buttons appeared to do nothing).
         exts = ";".join("*." + e for e in RunConfig(src=self._src).video_exts)
         try:
-            picked = self.window.create_file_dialog(
+            picked = self._file_dialog(
                 webview.OPEN_DIALOG, directory=str(self._src),
                 allow_multiple=False, file_types=(f"Video ({exts})", "All files (*.*)"))
         except Exception as e:  # noqa: BLE001 — a dialog failure must not kill the app
@@ -1651,12 +1678,9 @@ class Api:
         # Count files in the BACKGROUND. On a large library the walk takes seconds;
         # doing it inline froze the "Choose media folder" button with no feedback, so
         # people clicked again and reopened the dialog. Return the path immediately so
-        # the UI flips to a "Scanning…" state; __vtcScanDone fills in the counts.
-        self._rescan(src)
-        # Build the real preview encodes in the background while they configure.
-        self._preview_gen += 1
-        threading.Thread(target=self._preview_worker,
-                         args=(src, self._preview_codec, self._preview_gen), daemon=True).start()
+        # the UI flips to a "Scanning…" state; __vtcScanDone fills in the counts. The
+        # previews start once the walk has found the file to cut them from.
+        self._rescan(src, previews=True)
         return {"k": str(src), "scanning": True}
 
     def _scan_folder(self, src: Path, gen: int) -> None:
@@ -1667,6 +1691,7 @@ class Api:
         out of everything else — they are not part of this library as far as the
         rest of the app is concerned."""
         files = total = nonmp4 = ignored = 0
+        walked: list[tuple[Path, int]] = []     # (path, size): what the probe pass works on
         cfg = self._scan_config(src)
         for f, reason in pipeline.iter_scan_entries(cfg):
             if reason is not None:
@@ -1676,15 +1701,18 @@ class Api:
             if f.suffix.lower() != ".mp4":
                 nonmp4 += 1
             try:
-                total += f.stat().st_size
+                size = f.stat().st_size
             except OSError:
-                pass
+                size = 0
+            total += size
+            walked.append((f, size))
         if self._src != src or gen != self._scan_gen:
-            return                        # a newer folder pick superseded this scan
+            return None                   # a newer folder pick superseded this scan
         self._total_files, self._total_tb, self._ignored = files, total / 1e12, ignored
         self._emit("__vtcScanDone",
                    {"k": str(src), "files": files, "tb": total / 1e12, "nonmp4": nonmp4,
                     "ignored": ignored})
+        return walked
 
     # -- previews: extract a 5s sample, encode it at each tier, stream URLs --------
     def _emit(self, fn: str, payload) -> None:
@@ -1694,6 +1722,7 @@ class Api:
     def _preview_worker(self, src: Path, codec: OutCodec = OutCodec.H265, gen: int = 0):
         codec_label = "H.264" if codec == OutCodec.H264 else "H.265"
         stale = lambda: self._src != src or (gen and gen != self._preview_gen)
+        self._probe_gate.pause()          # the previews are what the user is looking at
         try:
             pdir, port = _ensure_preview_server()
             # Do NOT wipe the dir: clips are named by their content (source file +
@@ -1895,35 +1924,92 @@ class Api:
         except Exception as e:  # noqa: BLE001 — previews must never crash the app
             log.exception("preview worker failed")
             self._emit("__vtcPreviewError", str(e))
+        finally:
+            self._probe_gate.resume()
 
-    def _warm_probes(self, src: Path, gen: int = 0):
-        """Probe every file, publishing partial results periodically so the
-        estimate refines live (file count rising, prediction updating)."""
+    def _warm_probes(self, src: Path, gen: int = 0, files: list | None = None,
+                     previews: bool = False):
+        """Measure every file, publishing partial results periodically so the
+        estimate refines live (file count rising, prediction updating).
+
+        First the preview file: the folder's largest files, probed one at a time
+        until one can show the tiers apart. Then the rest, through the probe gate:
+        a background job while the user is still choosing, full speed only once the
+        start step is waiting for the exact estimate (Simon, 1 Nov).
+
+        `files` is the walk's [(path, size)]; walked here if not given. `previews`:
+        start the previews even if no candidate is found (a newly picked folder).
+        """
         probes = []
         done = 0
         stale = lambda: self._src != src or (gen and gen != self._probe_gen)
         cfg = self._scan_config(src)
+        if files is None:
+            files = []
+            for f in pipeline.iter_video_files(cfg):
+                try:
+                    files.append((f, f.stat().st_size))
+                except OSError:
+                    files.append((f, 0))
+        sizes = dict(files)
         # "Would a run re-encode this?" for the preview sample, asked at the most
         # permissive tier: the previews show every tier, so a file only OK would
         # shrink still has something to show.
         sample_cfg = replace(cfg, tier=Tier.OK, out_codec=self._preview_codec)
         early = False
-        # Concurrent: ffprobe is latency-bound, and on a network volume a serial
-        # walk of a big library takes tens of minutes — all of it spent waiting.
-        for info in pipeline.probe_many(cfg, pipeline.iter_video_files(cfg), stale=stale):
-            done += 1
+
+        def _take(info) -> bool:
             if info.ok and info.vcodec:
-                try:
-                    probes.append((info, info.path.stat().st_size))
-                except OSError:
-                    pass
-                else:
-                    # A file worth showing at the top tiers is usually 7 GB or more
-                    # (Simon, 27 Oct). Move the previews to the first such file the
-                    # pass measures rather than waiting for the whole folder.
-                    if (not early and probes[-1][1] >= PREVIEW_EARLY_BYTES
-                            and self._comparable(sample_cfg, info)):
-                        early = self._move_preview(src, info.path, "first comparable file ≥ 7 GB")
+                size = sizes.get(info.path)
+                if size is None:
+                    try:
+                        size = info.path.stat().st_size
+                    except OSError:
+                        return False
+                probes.append((info, size))
+                return True
+            return False
+
+        # The preview file, from the walk's sizes: a file worth showing at the top
+        # tiers is usually 7 GB or more (Simon, 27 Oct), and the largest one that a
+        # run would re-encode is the one _preview_largest would settle on anyway.
+        # One at a time and ungated: it is a handful of probes, and the user is
+        # looking at the empty panels.
+        searched: set[Path] = set()
+        if self._sample is None:
+            for path, _size in sorted(files, key=lambda e: -e[1])[:PREVIEW_SEARCH_MAX]:
+                if stale():
+                    return
+                info = probe(path, FFPROBE)
+                searched.add(path)
+                done += 1
+                if _take(info) and self._comparable(sample_cfg, info):
+                    early = self._move_preview(src, path, "largest comparable file")
+                    break
+        if previews and self._auto_sample is None and self._sample is None and not stale():
+            # None of the largest files can show the tiers apart: start on the largest
+            # HD one measured, else the largest; the end of the pass may move it.
+            hd = [p for p in probes
+                  if min(p[0].display_width, p[0].display_height) >= PREVIEW_MIN_LINES]
+            pool = hd or probes
+            if pool:
+                self._move_preview(src, max(pool, key=lambda p: p[1])[0].path,
+                                   "largest file measured so far")
+            else:
+                self._preview_gen += 1
+                threading.Thread(target=self._preview_worker,
+                                 args=(src, self._preview_codec, self._preview_gen),
+                                 daemon=True).start()
+
+        rest = [p for p, _size in files if p not in searched]
+        for info in pipeline.probe_many(cfg, rest, stale=stale, gate=self._probe_gate):
+            done += 1
+            if _take(info):
+                # The search covers the largest files only; a big comparable file
+                # beyond them still moves the previews as soon as it is measured.
+                if (not early and probes[-1][1] >= PREVIEW_EARLY_BYTES
+                        and self._comparable(sample_cfg, info)):
+                    early = self._move_preview(src, info.path, "first comparable file ≥ 7 GB")
             if done % 25 == 0:
                 self._probes = list(probes)   # publish a measured-so-far sample
                 if self.window:
@@ -2350,6 +2436,10 @@ class Api:
         # asked for before it is answered — which raised KeyError('dest') on every
         # redraw. Price it as in-place; the run itself still requires the real answer.
         answers = {"dest": 0, **(answers or {})}
+        # The start step asks with `urgent` while it waits for the exact estimate: the
+        # probe pass runs at full speed for as long as it keeps asking (Simon, 1 Nov).
+        if answers.pop("urgent", False) and self._probed_for != self._src:
+            self._probe_gate.hurry()
         try:
             config = build_config(self._src, answers)
         except ValueError as e:

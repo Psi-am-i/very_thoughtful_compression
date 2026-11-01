@@ -7050,8 +7050,10 @@ function confirmWork(){
   // No starting on an unmeasured guess — but you may ask to start once it IS measured.
   confirmGoWaiting();
   const poll = ()=>{
+    // `urgent`: the user is waiting on this estimate, so the background probe pass
+    // runs at full speed while this keeps asking (it lapses once they leave).
     Promise.resolve(window.pywebview.api.estimate(
-        Object.assign({adv: window.ADV||{}, outputDir: window.__outputDir||''}, answers)))
+        Object.assign({adv: window.ADV||{}, outputDir: window.__outputDir||'', urgent: true}, answers)))
       .then(e=>{
         if(!$('#confirm-sheet').classList.contains('on')) return;   // they left
         if(!e || e.error || !e.measured){ setTimeout(poll, 700); return; }

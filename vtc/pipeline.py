@@ -15,6 +15,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -900,27 +901,98 @@ def pick_modern_shortlist(config: RunConfig, rows: list["PlanRow"]) -> frozenset
 PROBE_WORKERS = 12
 
 
-def probe_many(config: RunConfig, files, stale=None, workers: int = PROBE_WORKERS):
+class ProbeGate:
+    """How many probes may run at once, decided live, for a probe pass that runs
+    while someone is still using the app.
+
+    The GUI measures the folder in the background as soon as it is picked. At full
+    concurrency that pass filled the network link (1 Nov: 12 probes at ~15 MB each,
+    146 MB/s into Scout), and a folder dialog opened meanwhile took 30 s or more to
+    show a directory because every lookup queued behind those reads. So the pass is
+    a background job: `background` probes at a time, none while something the user
+    is waiting on is running (`pause`/`resume`, counted, so overlapping callers
+    nest), and full speed only once the user is waiting for the result itself
+    (`hurry`, which lapses unless repeated, so leaving that screen ends it)."""
+
+    def __init__(self, background: int = 1, urgent: int = PROBE_WORKERS) -> None:
+        self.background, self.urgent_limit = background, urgent
+        self._cv = threading.Condition()
+        self._active = self._paused = 0
+        self._urgent_until = 0.0
+
+    def _limit(self) -> int:
+        if time.monotonic() < self._urgent_until:
+            return self.urgent_limit          # the user is waiting on this: beats a pause
+        return 0 if self._paused else self.background
+
+    def pause(self) -> None:
+        with self._cv:
+            self._paused += 1
+
+    def resume(self) -> None:
+        with self._cv:
+            self._paused = max(0, self._paused - 1)
+            self._cv.notify_all()
+
+    def hurry(self, seconds: float = 3.0) -> None:
+        with self._cv:
+            self._urgent_until = max(self._urgent_until, time.monotonic() + seconds)
+            self._cv.notify_all()
+
+    def acquire(self, stale=None) -> bool:
+        """Wait for a slot. False if `stale()` turns true first: a superseded pass
+        must let its waiting workers go, not leave them parked here."""
+        with self._cv:
+            while self._active >= self._limit():
+                if stale is not None and stale():
+                    return False
+                self._cv.wait(0.25)           # also re-reads the limit as `hurry` lapses
+            self._active += 1
+            return True
+
+    def release(self) -> None:
+        with self._cv:
+            self._active -= 1
+            self._cv.notify_all()
+
+
+def probe_many(config: RunConfig, files, stale=None, workers: int = PROBE_WORKERS,
+               gate: ProbeGate | None = None):
     """Probe `files` concurrently, yielding MediaInfo as each finishes.
 
     Order is completion order, not scan order — callers that need scan order
     should sort afterwards. `stale()` is polled so a superseded scan can stop
-    early instead of finishing thousands of files nobody is waiting for.
+    early instead of finishing thousands of files nobody is waiting for. With a
+    `gate`, at most the gate's current limit run at once (see ProbeGate); without
+    one, `workers` do.
     """
     files = list(files)
     if not files:
         return
+
+    def _one(f):
+        if gate is None:
+            return probe(f, config.ffprobe)
+        if not gate.acquire(stale):
+            return None                       # superseded while waiting
+        try:
+            return probe(f, config.ffprobe)
+        finally:
+            gate.release()
+
     n = max(1, min(workers, len(files)))
     with ThreadPoolExecutor(max_workers=n) as pool:
-        futures = {pool.submit(probe, f, config.ffprobe): f for f in files}
+        futures = {pool.submit(_one, f): f for f in files}
         try:
             for fut in as_completed(futures):
                 if stale is not None and stale():
                     return
                 try:
-                    yield fut.result()
+                    info = fut.result()
                 except Exception:  # noqa: BLE001 — one bad file must not stop the scan
                     continue
+                if info is not None:
+                    yield info
         finally:
             for fut in futures:
                 fut.cancel()
