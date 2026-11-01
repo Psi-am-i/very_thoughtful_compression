@@ -74,6 +74,14 @@ def _session_path() -> Path:
     return _log_path().with_name("vtc_session.json")
 
 
+# Set the moment the app starts shutting down (window closed / process exiting). A
+# shutdown aborts the run through the same flag the Abort button uses, so the run
+# worker cannot tell the two apart from the pipeline alone — and quitting mid-run is
+# not "I'm finished with this run". The worker checks this before forgetting the
+# resume session.
+_APP_CLOSING = threading.Event()
+
+
 def _setup_logging() -> Path:
     path = _log_path()
     if not log.handlers:
@@ -2674,8 +2682,14 @@ class Api:
         except (OSError, ValueError):
             return {}
         src = data.get("src")
-        if not src or not Path(src).is_dir():        # folder gone -> nothing to resume
+        if not src:
             self._clear_session()
+            return {}
+        if not Path(src).is_dir():
+            # Usually a network or external drive that isn't mounted yet, not a folder
+            # that is gone for good. Keep the session so the next launch with the drive
+            # back offers it; the next run started overwrites it either way.
+            log.info("pending session: %s not reachable, keeping it for later", src)
             return {}
         return {"src": src}
 
@@ -3180,10 +3194,15 @@ class Api:
         self._last_failed = [r.path for r in results if r.outcome is Outcome.ERROR]
         summary["failed_retryable"] = len(self._last_failed)
         log.info("run done: %s", summary)
-        # Reached the end under our own power (finished, stopped, or aborted — all
-        # user-controlled). Nothing is left dangling, so forget the resume session; it
-        # only survives to next launch when the app dies WITHOUT getting here.
-        self._clear_session()
+        # Reached the end under our own power (finished, Stop, or Abort — the user
+        # ended the run). Nothing is left dangling, so forget the resume session. It
+        # survives to next launch when the app dies without getting here, AND when the
+        # end was the app quitting mid-run: closing the window aborts the run through
+        # the same flag as Abort, and would otherwise silently throw the resume away.
+        if _APP_CLOSING.is_set():
+            log.info("run ended by app shutdown: keeping the session for resume")
+        else:
+            self._clear_session()
         if self.window:
             self.window.evaluate_js(
                 f"window.__vtcOnDone && window.__vtcOnDone({json.dumps(summary)})")
@@ -3333,7 +3352,9 @@ def _kill_children() -> None:
     while we exit, and killing a child without it just tells the worker this file
     failed — it would move straight on to the next queued file and spawn a fresh
     orphan behind us. The flag file is what the pipeline's per-file loop reads.
+    _APP_CLOSING goes down before either, so the worker it ends keeps the session.
     """
+    _APP_CLOSING.set()
     try:
         pipeline.ABORT_FILE.touch()
     except OSError:
