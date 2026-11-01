@@ -12,6 +12,7 @@ SRC = {
  'TwinPeaks': 'Twin Peaks/Season 01/twin.peaks.s01e01.1080p.bluray.x264-reward.mkv',   # grainy Blu-ray in Red Dwarf's place (Simon, 2 Nov 2026); 1440x1080
  'Westworld': 'Westworld/Season 04/Westworld (2016) - S04E06 - Fidelity [WEBDL-1080p][AC3 5.1][x264]-KOGi.mp4',   # in Obi-Wan's place (Simon, 2 Nov 2026)
  'BlackMirror': 'Black Mirror/Season 07/Black Mirror (2011) - S07E03 - Hotel Reverie [WEBDL-1080p][EAC3 Atmos 5.1][x264]-APEX.mp4',   # 25 fps, partly black and white (Simon, 2 Nov 2026)
+ 'Curb9': 'Curb Your Enthusiasm/Season 09/Curb Your Enthusiasm (2000) - S09E01 - Foisted! [WEBDL-1080p][EAC3 5.1][h264]-FUZEER.mp4',   # VTC 1.7.2 remux, stream copy (Simon, 2 Nov 2026)
 }
 # TEST-PLAN C9: the 720p set (chosen 2 Nov 2026 for different content; all original
 # H.264 at the time, checked for VTC tags). Copies of every source are kept under
