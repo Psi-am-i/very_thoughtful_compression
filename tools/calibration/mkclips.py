@@ -9,6 +9,7 @@ SRC = {
  'XMen97':    "X-Men '97 (2024) {tvdb-412432}/Season 01/X-Men '97 (2024) - S01E01 - To Me My X-Men [WEBDL-1080p][EAC3 5.1][h264]-TURG.mp4",   # VTC remuxed it to MP4 on 31 Oct (stream copy: same video)
  'Rehearsal': 'The Rehearsal/Season 01/The Rehearsal (2022) - S01E01 - Orange Juice No Pulp [WEBDL-1080p][EAC3 5.1][h264]-NTb.mp4',
  'RedDwarf':  'Red Dwarf/Season 03/Red Dwarf (1988) - S03E01 - Backwards [Bluray-1080p][DTS 2.0][x264]-latency.mp4',   # every Red Dwarf episode was re-encoded by VTC 1.7.2 on 30 Oct (delete original): no source
+ 'TwinPeaks': 'Twin Peaks/Season 01/twin.peaks.s01e01.1080p.bluray.x264-reward.mkv',   # grainy Blu-ray in Red Dwarf's place (Simon, 2 Nov 2026); 1440x1080
 }
 for name, rel in SRC.items():
     p = T + rel

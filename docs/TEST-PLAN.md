@@ -257,14 +257,13 @@ shifted, every AV1 tier is wrong before any comparison starts.
   installed app's ffmpeg, and cuts the 8 clips itself.
 - **Rule:** 40/40 inside the 1.10 gate → band stands. Any breach → re-fit
   (`grid.py` + `analyze.py`, ~25 min) before C3.
-- **Result, 2 Nov 2026 (SVT-AV1 v4.2.0, the app's ffmpeg, shipped args):** 30/30 inside
-  the gate on **6 of the 8 clips**; output ÷ target 0.452–0.906 (highest Curb at
-  EXCELLENT). X-Men '97 is the remuxed MP4 (VTC 1.7.2, stream copy: same video). Not
-  run: Obi-Wan (deleted from the library) and Red Dwarf (every episode re-encoded by VTC
-  on 30 Oct with the originals deleted, so no source remains). Every encode undershoots
-  and none comes near the gate, so these 6 indicate no re-fit. Red Dwarf was one of the
-  band's fitting clips; whether to substitute for the two is open. Data:
-  `~/vtc-calibration/C1-20261102/c1.json`.
+- **Result, 2 Nov 2026 (SVT-AV1 v4.2.0, the app's ffmpeg, shipped args):** 35/35 inside
+  the gate on **7 clips**; output ÷ target 0.452–0.941 (highest Twin Peaks at INSANE).
+  Twin Peaks S01E01 (Blu-ray x264, 1440×1080, grainy) replaces Red Dwarf, whose every
+  episode was re-encoded by VTC on 30 Oct with the originals deleted. X-Men '97 is the
+  remuxed MP4 (stream copy: same video). Obi-Wan was deleted from the library; not
+  replaced. Every encode undershoots; no re-fit indicated. Data:
+  `~/vtc-calibration/C1-20261102/c1.json`, clips kept in `…/clips/`.
 
 ### C2. H.264 vs H.265 at 1080p — the anchor — *blind, ~1 h of viewing*
 
