@@ -257,6 +257,13 @@ shifted, every AV1 tier is wrong before any comparison starts.
   installed app's ffmpeg, and cuts the 8 clips itself.
 - **Rule:** 40/40 inside the 1.10 gate → band stands. Any breach → re-fit
   (`grid.py` + `analyze.py`, ~25 min) before C3.
+- **Result, 2 Nov 2026 (SVT-AV1 v4.2.0, the app's ffmpeg, shipped args):** 25/25 inside
+  the gate on the **5 clips still in the library**; output ÷ target 0.452–0.906 (highest
+  Curb at EXCELLENT). Obi-Wan, X-Men '97 and Red Dwarf are no longer in
+  `/Volumes/RAID/TV`, so the rule's 40/40 could not be run as written. Every encode
+  undershoots, none comes near the gate, so no re-fit is indicated by these 5. Whether
+  to replace the three clips (the set changes, and Red Dwarf was one of the band's
+  fitting clips) is open. Data: `~/vtc-calibration/C1-20261102/c1.json`.
 
 ### C2. H.264 vs H.265 at 1080p — the anchor — *blind, ~1 h of viewing*
 
