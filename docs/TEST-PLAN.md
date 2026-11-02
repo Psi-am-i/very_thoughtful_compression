@@ -285,6 +285,14 @@ wrong, measuring AV1 against it calibrates against an error.
 - **Rule:** the factor is the lowest rung judged *not worse* than H.264 on at least 3
   of 4 clips. If that is 0.60 the model stands; otherwise `HEVC_FACTOR_HD` moves to it.
 - **Also answers:** whether the Downfall result was one clip or a pattern.
+- **Built 2 Nov 2026** by `tools/calibration/c2_panels.py` (17 panels: 16 rungs and one
+  duplicate control, in `~/vtc-calibration/C2-20261102/panels/`). Clips chosen by where
+  the shipped H.264 EXCELLENT encode lands against the source: Black Mirror 0.79 (dark,
+  black and white), The Rehearsal 0.83 (bright documentary), X-Men '97 0.87
+  (animation), Twin Peaks 0.93 (grain). The other six land at 0.95–1.01 of their source,
+  re-describing their own compression. **No high-motion clip qualified** (Westworld lands
+  at 0.98); a dense (≥ ~9 Mbps 1080p) high-motion original would be needed to cover it.
+  H.265 rungs are plain-CRF bisections of the shipped libx265 args, accepted within 5%.
 
 ### C3. AV1 vs H.265 at 1080p, shipping band — *blind, ~1 h*
 
