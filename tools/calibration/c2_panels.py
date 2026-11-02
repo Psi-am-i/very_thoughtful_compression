@@ -162,7 +162,8 @@ def build(work: Path) -> None:
         montage(sides[0][1], sides[1][1], state[name]["width"], panels / f"{pid}.mp4")
         key[pid] = {"clip": name, "rung": rung, "left": sides[0][0], "right": sides[1][0]}
         print(f"built {pid}", flush=True)
-    (work / "KEY.json").write_text(json.dumps({"panels": key, "encodes": state}, indent=1))
+    (work / KEY_DIR).mkdir(exist_ok=True)
+    (work / KEY_DIR / "KEY.json").write_text(json.dumps({"panels": key, "encodes": state}, indent=1))
     lines = ["C2 KEY — open only after SCORESHEET.txt is filled in.", ""]
     for pid, v in key.items():
         lines.append(f"{pid}  {v['clip']:12s} rung {v['rung']:8s}  LEFT {v['left']}  RIGHT {v['right']}")
@@ -182,8 +183,12 @@ def build(work: Path) -> None:
     (work / "SCORESHEET.txt").write_text("\n".join(sheet) + "\n")
 
 
+KEY_DIR = "KEY - open only after scoring"
+
+
 def reveal(work: Path) -> None:
-    key = json.loads((work / "KEY.json").read_text())["panels"]
+    kp = work / KEY_DIR / "KEY.json"
+    key = json.loads((kp if kp.exists() else work / "KEY.json").read_text())["panels"]
     marks = dict(re.findall(r"^(C2-\d\d):\s*([LSRlsr])", (work / "SCORESHEET.txt").read_text(), re.M))
     missing = [p for p in key if p not in marks]
     if missing:
