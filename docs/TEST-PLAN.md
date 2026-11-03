@@ -338,6 +338,23 @@ re-fitted band (the AV1 variance-boost trap).
 - **Rule (pre-registered 8 Sep):** ship it only if it wins blind on **2+ clips** *and*
   the re-fitted band clears the 1.10 gate on all 8. Otherwise record it as tested and
   declined.
+- **Panels built 3 Nov 2026, awaiting viewing:** `~/vtc-calibration/C6-20261103`
+  (VIEWING.txt, SCORESHEET.txt, C6-01..03, one a duplicate control; key in a separate
+  folder). Builder `tools/calibration/c6_panels.py`; reveal with `--reveal`.
+  - Clips: Twin Peaks and Shadows. Measured on the 10 C1 clips (30 s, bundled ffmpeg):
+    luma PSNR against a spatial-only / temporal-only hqdn3d copy, and mean YDIF. The
+    temporal figure tracks motion (Rehearsal 47.32 dB at YDIF 5.49, Curb S09 47.21 at
+    5.11); Twin Peaks (47.79 at 2.29) and Shadows (47.77 at 2.92) lose the most to it for
+    their motion. Grain visible in both on a 1:1 crop.
+  - Reference: the shipped H.265 EXCELLENT encode as it lands, CRF 19. Twin Peaks 3,782k
+    against a 3,778k target (cap-bound; uncapped at CRF 19 it lands at 4,788k); Shadows
+    3,380k against 4,347k (CRF-bound). Challenger: `-tune grain`, cap removed, bisected:
+    CRF 23.0 on both, 3,883k (+2.7%) and 3,399k (+0.6%). `-tune grain` confirmed in the
+    x265 4.0 banner: psy-rd 4.00, SAO, rskip, AQ and cu-tree off.
+  - For the re-fit: tune grain's bitrate falls ~20% per CRF step at 23–24 on both clips
+    (Twin Peaks 3,883k → 3,052k), against ~13% per step for the shipped x265 settings (5.21
+    CRF per doubling). The band's CRF spacing would not carry over.
+  - "All 8" in the rule now means the 10-clip C1 set.
 
 ### C7. `psy-rdoq` at preset medium — *decision first, then blind*
 
@@ -355,6 +372,20 @@ index cannot settle whether it is visible; at a 4 s window AV1 was steadier on 5
 
 - **Run:** full-motion playback (not stills) of AV1 vs H.265 at matched bitrate on
   the 2 highest-motion clips, played at normal speed.
+- **Panels built 3 Nov 2026, awaiting viewing:** `~/vtc-calibration/C8-20261103`
+  (VIEWING.txt, SCORESHEET.txt, C8-01..03, one the same AV1 file on both sides; key in a
+  separate folder). Builder `tools/calibration/c8_panels.py`; reveal with `--reveal`.
+  The viewer marks which side pulses (L / R / both / neither), not which is better.
+  - Clips: Rehearsal (YDIF 5.49) and Curb S09E01 (5.11), the highest mean YDIF of the 10
+    C1 clips (next Westworld 3.98). YDIF counts cuts and noise as well as movement; both
+    are handheld television, and the set has no dense high-motion clip.
+  - H.265: the shipped EXCELLENT encode as it lands: Rehearsal 4,132k (0.82 of target),
+    Curb S09 5,068k (1.006, cap-bound). AV1: shipped EXCELLENT arguments, cap removed
+    (`-maxrate`, `mbr-overshoot-pct`), CRF bisected: Rehearsal CRF 25 → 4,016k (−2.8%),
+    Curb S09 CRF 28 → 5,242k (+3.4%). Mini-GOP 32 confirmed in the SVT-AV1 v4.2.0 banner.
+  - AV1 here runs above its shipped bitrate (its target is 0.75 of H.265's) with its
+    ceiling off, so a pulse not seen here is the safe direction; one seen here may be
+    stronger in shipping.
 - **Rule:** if a pulse is seen on both clips, test `--hierarchical-levels 4` (16-frame
   mini-GOP) at matched bitrate before C3's factor is adopted.
 
@@ -381,8 +412,8 @@ codecs; rule as C1.
 | 2 | C9 720p convergence | no | — · **done 2 Nov: 75/75** |
 | 3 | C2 H.264 vs H.265 1080p | **yes, ~1 h** | C3, C4 |
 | 4 | C3 AV1 vs H.265 1080p | yes, ~1 h | factor change |
-| 5 | C8 AV1 pulse | yes, ~20 min | C3 adoption |
-| 6 | C6 tune grain | yes, ~1.5 h | — |
+| 5 | C8 AV1 pulse | yes, ~15 min | C3 adoption · **panels built 3 Nov** |
+| 6 | C6 tune grain | yes, ~10 min + re-fit if it wins | — · **panels built 3 Nov** |
 | 7 | C7 psy-rdoq | decision, then ~45 min | — |
 | 8 | C4 4K (incl. hardware 4K factors) | yes, source needed | — |
 | — | C5 hardware vs software H.265 | done (0.80, `45e6924`) | — |
