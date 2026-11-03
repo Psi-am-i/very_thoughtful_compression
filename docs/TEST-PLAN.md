@@ -355,6 +355,8 @@ re-fitted band (the AV1 variance-boost trap).
     (Twin Peaks 3,883k → 3,052k), against ~13% per step for the shipped x265 settings (5.21
     CRF per doubling). The band's CRF spacing would not carry over.
   - "All 8" in the rule now means the 10-clip C1 set.
+  - Verified: each half of every panel is pixel-identical (PSNR inf, divider columns
+    excluded) to the encode the key names, and not to the other.
 
 ### C7. `psy-rdoq` at preset medium — *decision first, then blind*
 
@@ -385,7 +387,10 @@ index cannot settle whether it is visible; at a 4 s window AV1 was steadier on 5
     Curb S09 CRF 28 → 5,242k (+3.4%). Mini-GOP 32 confirmed in the SVT-AV1 v4.2.0 banner.
   - AV1 here runs above its shipped bitrate (its target is 0.75 of H.265's) with its
     ceiling off, so a pulse not seen here is the safe direction; one seen here may be
-    stronger in shipping.
+    stronger in shipping. The AV1 encode is 10-bit; the panel shows it converted to 8-bit
+    by the montage.
+  - Verified: each half of every panel is pixel-identical (PSNR inf after that
+    conversion, divider columns excluded) to the encode the key names, and not to the other.
 - **Rule:** if a pulse is seen on both clips, test `--hierarchical-levels 4` (16-frame
   mini-GOP) at matched bitrate before C3's factor is adopted.
 

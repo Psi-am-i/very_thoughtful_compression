@@ -14,7 +14,8 @@ Per clip: H.265 is the shipped software EXCELLENT encode as it lands (B kbps). A
 shipped software EXCELLENT arguments with the CRF varied and the rate cap removed (-maxrate
 and mbr-overshoot-pct), bisected to B within 5% or refused. AV1's shipped target is 0.75 of
 H.265's, so the panel shows AV1 above its shipped bitrate with its ceiling off: a pulse not
-seen here is the safe direction, and one seen here may be stronger in shipping. One panel
+seen here is the safe direction, and one seen here may be stronger in shipping. The AV1
+encode is 10-bit; the montage shows it converted to 8-bit. One panel
 per clip plus one duplicate-control panel (the same AV1 file on both sides); sides and order randomised.
 
 Rule (TEST-PLAN C8): if a pulse is seen on both clips, test --hierarchical-levels 4
@@ -139,7 +140,8 @@ def build(work: Path) -> None:
     lines = ["C8 KEY — open only after SCORESHEET.txt is filled in.", ""]
     for pid, v in key.items():
         lines.append(f"{pid}  {v['clip']:10s} {'control ' if v['control'] else ''}LEFT {v['left']}  RIGHT {v['right']}")
-    lines += ["", "Encodes (full argument lists):"]
+    lines += ["", "Encodes (full argument lists). The AV1 encodes are 10-bit; the panels show them",
+              "converted to 8-bit by the montage (-pix_fmt yuv420p)."]
     for n, s in state.items():
         r, a = s["h265"], s["av1"]
         lines.append(f"  {n} ({s['content']}), source {s['src_kbps']}k, H.265 target {r['target']}k")
