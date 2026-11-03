@@ -62,8 +62,8 @@ def h264_ref(clip: Path, out: Path) -> tuple[float, list[str]]:
     return kbps(out), args
 
 
-def h265_args(clip: Path, crf: float) -> list[str]:
-    """The shipped software H.265 EXCELLENT args, CRF set, rate cap removed."""
+def h265_args(clip: Path, crf: float, extra: tuple[str, ...] = ()) -> list[str]:
+    """The shipped software H.265 EXCELLENT args, CRF set, rate cap removed, `extra` appended."""
     info = probe(clip)
     cfg = pipeline.resolve_encoder(RunConfig(src=clip.parent, out_codec=OutCodec.H265,
                                              tier=Tier.EXCELLENT, encoder=Encoder.SOFTWARE))
@@ -86,16 +86,16 @@ def h265_args(clip: Path, crf: float) -> list[str]:
             continue
         out.append(a[i])
         i += 1
-    return out
+    return out + list(extra)
 
 
-def h265_rung(clip: Path, want: float, out: Path) -> dict:
+def h265_rung(clip: Path, want: float, out: Path, extra: tuple[str, ...] = ()) -> dict:
     """Bisect the CRF (0.25 steps) until the output is within TOL of `want` kbps."""
     lo, hi, best = 8.0, 45.0, None
     tmp = out.with_suffix(".try.mp4")
     for _ in range(10):
         crf = round(((lo + hi) / 2) * 4) / 4
-        args = h265_args(clip, crf)
+        args = h265_args(clip, crf, extra)
         subprocess.run([FF, "-hide_banner", "-loglevel", "error", "-y", "-i", str(clip),
                         *STRIP, *args, str(tmp)], check=True)
         got = kbps(tmp)
