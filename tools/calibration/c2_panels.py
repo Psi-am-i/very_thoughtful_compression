@@ -175,7 +175,7 @@ def build(work: Path) -> None:
             r = s[f"{k:.2f}"]
             lines.append(f"    H.265 {k:.2f}: crf {r['crf']} -> {r['kbps']}k ({r['err']:+.1f}% of rung)"
                          f"{'' if r['accepted'] else '  REFUSED (no panel)'}  ffmpeg -i CLIP {' '.join(STRIP)} {' '.join(r['args'])}")
-    (work / "KEY.txt").write_text("\n".join(lines) + "\n")
+    (work / KEY_DIR / "KEY.txt").write_text("\n".join(lines) + "\n")
     sheet = ["C2 scoresheet. For each panel write L (left better), S (same) or R (right better).",
              "Watch in the order below, full screen at 100% (no scaling). Do not open KEY.txt until",
              "every line is filled in.", ""]
