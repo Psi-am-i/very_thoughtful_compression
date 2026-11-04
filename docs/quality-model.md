@@ -126,7 +126,7 @@ original, and the bits decide how close.
 > fewer words. **Canvas size is the resolution — fixed. Word count is the
 > bitrate. Likeness is the quality. The skill of the describer is the codec.**
 
-So 0.077 bpp of H.265 and 0.129 bpp of H.264 (GOOD at ≤1080p, software H.265 factor 0.60) look the same to you: different
+So 0.090 bpp of H.265 and 0.129 bpp of H.264 (GOOD at ≤1080p, software H.265 factor 0.70) look the same to you: different
 bits, same likeness. H.265 spends them better — smarter prediction, variable
 block sizes, better entropy coding.
 
@@ -164,25 +164,32 @@ advantage grows with frame size — more neighbouring pixels to predict from:
 | Output codec | ≤1080p | ≤4K | above 4K |
 |---|---|---|---|
 | H.264 | 1.00 | 1.00 | 1.00 |
-| H.265, software (libx265) | 0.60 | 0.50 | 0.45 |
+| H.265, software (libx265) | 0.70 | 0.50 | 0.45 |
 | H.265, hardware (VideoToolbox etc.) | 0.80 | 0.667 | 0.60 |
 | AV1 | 0.45 | 0.38 | 0.34 |
 
-Hardware H.265 is the software factor × `HW_HEVC_SCALE` (`0.80 / HEVC_FACTOR_HD`,
-`vtc/model.py`), applied to all three resolutions and capped at 1.0
+The software HD factor is measured: blind 2-up panels at 0.50–0.80 of the shipped H.264
+EXCELLENT bitrate on 4 clips put H.265 not worse than H.264 on 3 of 4 first at 0.70
+(TEST-PLAN C2, scored 5 Nov 2026; at 0.60 it was worse on 3 of 4). The 4K and 8K factors
+are published-studies figures, unmeasured (C4).
+
+Hardware H.265 is the software factor × `HW_HEVC_SCALES` (`vtc/model.py`): ×1.143 at
+≤1080p and ×1.333 above, the multipliers that keep the hardware factors at 0.80 / 0.667 /
+0.60, where they were set when the software HD factor was 0.60. Capped at 1.0
 (`RunConfig.hevc_factors`, `vtc/config.py`). It applies whenever the run encodes H.265
 in hardware, which is the default on a Mac (`--encoder auto`), except for files picked
 out for software. The 0.80 was chosen between two blind-tested points (0.75 short of
 the pass rule, 0.90 passed); 0.80 itself was not viewed blind, and the 4K and 8K
-hardware factors are scaled, not measured. The AV1 factors are the H.265 software
-factors × ~0.75, derived rather than measured (`AV1_FACTOR_*`, `vtc/model.py`).
+hardware factors are scaled, not measured. The AV1 factors were derived as the H.265
+software factors × ~0.75 while H.265's HD factor was 0.60, and are not measured
+(`AV1_FACTOR_*`, `vtc/model.py`); against the measured 0.70 the HD one is × 0.64 (C3).
 
 So STELLAR (quality 209) resolves to:
 
 | | bpp | 1080p24 | 4K24 |
 |---|---|---|---|
 | H.264 | 0.2090 | 10.4 Mbps | 41.6 Mbps |
-| H.265 software at ≤1080p | 0.1254 | 6.2 Mbps | — |
+| H.265 software at ≤1080p | 0.1463 | 7.3 Mbps | — |
 | H.265 software at 4K | 0.1045 | — | 20.8 Mbps |
 | H.265 hardware at ≤1080p | 0.1672 | 8.3 Mbps | — |
 | H.265 hardware at 4K | 0.1393 | — | 27.7 Mbps |
@@ -215,7 +222,7 @@ against coding-efficiency studies — theoretical ~50%, practical ~25–40% at H
 
 | Output resolution | H.265 software factor | ≈ saving vs H.264 | H.265 hardware factor | ≈ saving vs H.264 |
 |---|---|---|---|---|
-| ≤ 1080p | 0.60 | 40% | 0.80 | 20% |
+| ≤ 1080p | 0.70 | 30% | 0.80 | 20% |
 | ≤ 4K | 0.50 | 50% | 0.667 | 33% |
 | > 4K | 0.45 | 55% | 0.60 | 40% |
 
@@ -403,8 +410,8 @@ target = bpp × (1920 × 1080) × priced_fps(fps) × codec_factor(1920×1080)
 Capping 4K at 1080p quarters the pixels, so it quarters the bitrate at the *same*
 bits per pixel — the same picture quality in roughly a quarter of the bytes. (The
 codec factor moves too: a downscaled 4K file earns the HD H.265 factor rather than
-the 4K one, 0.60 against 0.50 in software and 0.80 against 0.667 in hardware, so the
-ratio is ≈ 3.3× on either path.) The
+the 4K one, 0.70 against 0.50 in software and 0.80 against 0.667 in hardware, so the
+ratio is ≈ 2.9× in software and ≈ 3.3× in hardware.) The
 `-vf scale=W:H:flags=lanczos` filter, the target, and the reported bpp all come from
 the same `capped_dims()` call, so the report cannot disagree with the file.
 
@@ -503,9 +510,10 @@ AV1 is the third output codec, and the one with the sharpest trade-offs: the mos
 efficient of the three and the least widely playable. It is offered, never assumed —
 H.265 remains the suggested default.
 
-**Efficiency factors** sit 25% below the H.265 software ones (`AV1_FACTOR_HD/4K/8K` =
-0.45 / 0.38 / 0.34 against 0.60 / 0.50 / 0.45). They are derived from the H.265
-factors, not measured, so they assert the same ~25% gap at every resolution. This is the conservative end of SVT-AV1's published 20–40% advantage over x265. That
+**Efficiency factors** (`AV1_FACTOR_HD/4K/8K` = 0.45 / 0.38 / 0.34) were set 25% below
+the H.265 software ones when those were 0.60 / 0.50 / 0.45. They are derived, not
+measured. Against the measured H.265 HD factor of 0.70 (C2) the HD gap is 36%; at 4K
+and 8K it is still ~25%. This is the conservative end of SVT-AV1's published 20–40% advantage over x265. That
 number is only honest at a preset that earns it, so `AV1_PRESET` and those factors move
 together — encoding faster would quietly under-deliver the quality the tier promises.
 Preset 6 is the balance point.
@@ -1002,8 +1010,8 @@ or is a constant.
 | `max_short_edge` | 0 (off) | frame-size cap on the short edge, in pixels | `--max-height` |
 | `TIER_OVER_TOLERANCE` | 1.10 | re-encode only if source is >10% over target; also the keep margin after encoding | — |
 | `BITRATE_FLOOR_KBPS` | 1500 | never target below this (kbps) | — |
-| `HEVC_FACTOR_HD/4K/8K` | 0.60 / 0.50 / 0.45 | software H.265 bitrate vs H.264 at same quality | — |
-| `HW_HEVC_SCALE` | 0.80 / 0.60 | multiplier on the H.265 factors for a hardware H.265 run | — |
+| `HEVC_FACTOR_HD/4K/8K` | 0.70 / 0.50 / 0.45 | software H.265 bitrate vs H.264 at same quality; HD measured blind (C2) | — |
+| `HW_HEVC_SCALES` | 1.143 / 1.333 / 1.333 | multipliers on the H.265 factors for a hardware H.265 run (hardware 0.80 / 0.667 / 0.60) | — |
 | `HW_LANDING` | 0.97 | where a hardware encode is predicted to land against its target | — |
 | `AV1_FACTOR_HD/4K/8K` | 0.45 / 0.38 / 0.34 | AV1 bitrate vs H.264 at same quality | — |
 | `FPS_PRICE_ANCHOR` / `FPS_PRICE_EXPONENT` | 24 / 0.322 | frame-rate pricing curve | — |

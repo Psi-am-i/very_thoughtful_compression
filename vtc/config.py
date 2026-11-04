@@ -18,6 +18,7 @@ from .model import (
     BITRATE_FLOOR_KBPS,
     FPS_PRICE_EXPONENT,
     HW_HEVC_SCALE,
+    HW_HEVC_SCALES,
     HEVC_FACTOR_4K,
     HEVC_FACTOR_8K,
     HEVC_FACTOR_HD,
@@ -288,7 +289,7 @@ class RunConfig:
         base = (self.hevc_factor_hd, self.hevc_factor_4k, self.hevc_factor_8k)
         if not self.hevc_hardware or (path is not None and self.forces_software(path)):
             return base
-        return tuple(min(1.0, f * HW_HEVC_SCALE) for f in base)
+        return tuple(min(1.0, f * k) for f, k in zip(base, HW_HEVC_SCALES))
 
     def av1_factors(self) -> tuple[float, float, float]:
         """The (HD, 4K, 8K+) AV1 efficiency factors this run should use."""

@@ -98,11 +98,12 @@ def test_targets_1080p30():
     assert target_kbps(Tier.EXCELLENT, px, 30, OutCodec.H264) == 9025
     assert target_kbps(Tier.GOOD, px, 30, OutCodec.H264) == 6876
     assert target_kbps(Tier.INSANE, px, 30, OutCodec.H264) == 13323
-    # H.265 @1080p uses the 0.60 HD factor
-    assert target_kbps(Tier.EXCELLENT, px, 30, OutCodec.H265) == 5415
+    # H.265 @1080p uses the 0.70 HD factor (TEST-PLAN C2)
+    assert target_kbps(Tier.EXCELLENT, px, 30, OutCodec.H265) == 6318
     # The ratio between codecs is untouched by the frame-rate change.
-    assert target_kbps(Tier.EXCELLENT, px, 30, OutCodec.H265) == int(
-        target_kbps(Tier.EXCELLENT, px, 30, OutCodec.H264) * 0.60)
+    # within 1 kbps: the H.264 target is already rounded down to whole kbps
+    assert abs(target_kbps(Tier.EXCELLENT, px, 30, OutCodec.H265)
+               - target_kbps(Tier.EXCELLENT, px, 30, OutCodec.H264) * 0.70) <= 1
 
 
 def test_targets_scale_with_resolution_and_codec():

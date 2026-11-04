@@ -74,8 +74,8 @@ def test_target_scales_down_with_the_frame():
         _, _, t_capped = pipeline.decide(capped, info)
         assert t_full > 0 and t_capped > 0
         # A quarter of the pixels, but 4K and HD carry different HEVC factors
-        # (0.50 vs 0.60), so the ratio is 4 * 0.50/0.60 — not a flat 4.
-        assert abs(t_full / t_capped - 4 * 0.50 / 0.60) < 0.02, (t_full, t_capped)
+        # (0.50 vs 0.70), so the ratio is 4 * 0.50/0.70 — not a flat 4.
+        assert abs(t_full / t_capped - 4 * 0.50 / 0.70) < 0.02, (t_full, t_capped)
 
 
 def test_cap_makes_an_at_tier_4k_file_worth_shrinking():

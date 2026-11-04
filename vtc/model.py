@@ -92,11 +92,15 @@ def priced_fps(fps: float) -> float:
         fps = float(_REF_FPS)
     return FPS_PRICE_ANCHOR * (fps / FPS_PRICE_ANCHOR) ** FPS_PRICE_EXPONENT
 
-# H.265 bitrate vs H.264 at equal quality, by OUTPUT resolution. The HEVC
-# advantage grows with frame size (validated against coding-efficiency studies:
-# theoretical ~50%, practical ~25-40% at HD; 0.60 at HD hands H.265 more bitrate
-# than the theoretical 50% to protect quality on a generic encoder).
-HEVC_FACTOR_HD = 0.60              # <= 1080p  (40% saving)
+# H.265 bitrate vs H.264 at equal quality, by OUTPUT resolution, software (libx265).
+# HD MEASURED BLIND (TEST-PLAN C2, scored 5 Nov 2026): software H.265 at 0.50 / 0.60 /
+# 0.70 / 0.80 of the shipped software H.264 EXCELLENT bitrate, 4 clips (Black Mirror,
+# The Rehearsal, X-Men '97, Twin Peaks), 30 s 2-up panels at 1:1. Not worse than H.264
+# on 3 of 4 clips first at 0.70 (0.60: worse on 3 of 4); H.265 judged better on none of
+# 16 panels. The rule, written before the panels, sets the factor to that rung. It was
+# 0.60, a published-studies figure, until then.
+# 4K and 8K are NOT measured (TEST-PLAN C4): still the published-studies figures.
+HEVC_FACTOR_HD = 0.70              # <= 1080p  (30% saving)
 HEVC_FACTOR_4K = 0.50              # <= 4K     (50% saving)
 HEVC_FACTOR_8K = 0.45              # above 4K  (55% saving)
 
@@ -111,9 +115,17 @@ HEVC_FACTOR_8K = 0.45              # above 4K  (55% saving)
 #   0.90 (x1.5)  — no difference Simon could call on any of the 6: passes.
 # SET TO 0.80 (x1.33) on Simon's judgment (14 Oct): 0.75 was within a whisker and
 # 0.90 felt like too large a step. 0.80 itself was NOT viewed blind — it is a
-# choice between two measured points, not a measured point. Scales all three
-# resolution factors alike, never above H.264's own 1.0.
-HW_HEVC_SCALE = 0.80 / HEVC_FACTOR_HD
+# choice between two measured points, not a measured point. Never above H.264's 1.0.
+# HW_HEVC_SCALE is that x1.33 against the software factors of the time (0.60 / 0.50 /
+# 0.45), so the hardware factors are 0.80 / 0.667 / 0.60. When C2 moved the software HD
+# factor to 0.70 (5 Nov) the hardware factors were held where they are, pending
+# Simon's call on whether hardware follows. A run scales its software factors (which
+# Advanced can edit) by HW_HEVC_SCALES, the per-resolution multiplier that lands the
+# defaults on HW_HEVC_FACTORS.
+HW_HEVC_SCALE = 0.80 / 0.60
+HW_HEVC_FACTORS = (0.80, 0.50 * HW_HEVC_SCALE, 0.45 * HW_HEVC_SCALE)
+HW_HEVC_SCALES = tuple(h / f for h, f in zip(HW_HEVC_FACTORS,
+                                            (HEVC_FACTOR_HD, HEVC_FACTOR_4K, HEVC_FACTOR_8K)))
 
 # Where a HARDWARE encode lands against its bitrate target. Hardware is
 # bitrate-driven, so its output is predictable before encoding — unlike software

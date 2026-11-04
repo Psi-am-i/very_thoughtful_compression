@@ -2371,7 +2371,7 @@ body{
             <p>VTC outputs H.264, H.265 or AV1; what it does with a source depends on how modern that codec already is.</p>
             <ul class="a-list">
               <li><b>H.264 / AVC</b> (2003) — the universal baseline, plays on virtually anything, but ~2× the size of H.265.</li>
-              <li><b>H.265 / HEVC</b> (2013) — H.264 quality in about 60% of the space at 1080p in software (50% at 4K, 45% above that); hardware encoders are given 80% at 1080p, because they need more bits for the same picture; plays on most things since ~2015, bar some smart TVs and Firefox browser. This is VTC's default output but worth considering H.264 if you are streaming to a wide variety of devices.</li>
+              <li><b>H.265 / HEVC</b> (2013) — H.264 quality in about 70% of the space at 1080p in software (50% at 4K, 45% above that); hardware encoders are given 80% at 1080p, because they need more bits for the same picture; plays on most things since ~2015, bar some smart TVs and Firefox browser. This is VTC's default output but worth considering H.264 if you are streaming to a wide variety of devices.</li>
               <li><b>AV1</b> (2018) — royalty-free and the most efficient of the three: VTC targets it about 25% under H.265 at the same quality. The cost is playback — decoding needs an M3 or newer Mac, an RTX 30-series or newer, Intel 11th-gen or newer, an AMD RDNA2 card or newer, or a TV from 2023 on — and there is no hardware AV1 encoder on any Mac, so it is made in software — slower than software H.265 at 1080p (1.6× realtime against 2.6×), faster at 4K. An output option; as a <i>source</i> it is already modern, so it is left alone.</li>
               <li><b>VP9</b> (2013) — Google's codec, roughly H.265-efficient, common on YouTube and WebM. Modern: left alone, not currently an output option.</li>
               <li><b>Legacy — MPEG-2, VC-1, Xvid/DivX, WMV</b> — old and inefficient (2–4× H.264). VTC rescues these: transcoded to your chosen modern codec near their original bitrate, so quality holds while the file shrinks, usually dramatically.</li>
@@ -3067,9 +3067,9 @@ body{
       <section class="adv-sec" data-sec="tuning">
         <h3>Video tuning</h3>
         <p class="adv-intro">Fine adjustments to how targets are chosen. The HEVC factors set how
-          much less bitrate H.265 needs than H.264 for the same quality — 0.60 means H.265 at 60% of the H.264 bitrate. Its advantage grows with resolution, so 4K and 8K sit below HD.
-          These are the software encoder's factors. A hardware H.265 encode gets 1.33× each of them
-          (0.60 becomes 0.80), because hardware needs more bits for the same picture.
+          much less bitrate H.265 needs than H.264 for the same quality — 0.70 means H.265 at 70% of the H.264 bitrate. Its advantage grows with resolution, so 4K and 8K sit below HD.
+          These are the software encoder's factors. A hardware H.265 encode gets more than each of them
+          (0.70 becomes 0.80 at HD, 0.50 becomes 0.67 at 4K), because hardware needs more bits for the same picture.
           <a class="adv-learn" data-about="how">Learn more ›</a></p>
         <div class="adv-grid">
           <div class="adv-row">
@@ -3088,7 +3088,7 @@ body{
           </div>
           <div class="adv-row">
             <div class="adv-lab"><b>HEVC factor · HD</b><span>For files ≤1080p. H.265 target =
-              H.264 target × this. 0.60 ≈ 40% smaller at the same quality.</span></div>
+              H.264 target × this. 0.70 ≈ 30% smaller at the same quality.</span></div>
             <div class="adv-ctrl"><input type="number" id="adv-hevc-hd" min="0.2" max="1" step="0.01"></div>
           </div>
           <div class="adv-row">
@@ -3820,7 +3820,7 @@ const M = [
        t:'The universal baseline — direct-plays on virtually anything since 2003 — but about twice the size for the same quality as H.265/AV1, and increasingly wasteful above 1080p. Choose it for maximum compatibility, or for great performance on old devices.',
        m:[5.5,10,9.5,8], hot:1},
       {k:'H.265 / HEVC', recap:'H.265 / HEVC', tag:'Efficiency · suggested', name:'H.265 / HEVC',
-       t:'A modern codec with wide — not universal — support. In software it gets the same quality as H.264 in about 60% of the space at 1080p, and the advantage grows with resolution (50% at 4K). Hardware encoders are given 80% at 1080p, because they need more bits for the same picture. Plays on most devices since 2015 — Apple, recent TVs, Plex, VLC, Infuse. The big exceptions are some SmartTVs and Firefox Browser. Unless you need the widest compatibility, choose this.',
+       t:'A modern codec with wide — not universal — support. In software it gets the same quality as H.264 in about 70% of the space at 1080p, and the advantage grows with resolution (50% at 4K). Hardware encoders are given 80% at 1080p, because they need more bits for the same picture. Plays on most devices since 2015 — Apple, recent TVs, Plex, VLC, Infuse. The big exceptions are some SmartTVs and Firefox Browser. Unless you need the widest compatibility, choose this.',
        m:[7.5,8,8,5], hot:0},
       // A real output codec now. Best of the three on Space, worst on Compat —
       // that is the whole trade. The tag, the third sentence and (where AV1
@@ -4912,10 +4912,10 @@ function drawEstimate(){
   // Read the densities from ADV, not a frozen copy: a retuned tier must move
   // this prediction too, or the mock estimate contradicts the run.
   const bpp = ADV.bpp[TIER_ORDER[answers.quality ?? 2]];
-  // codec factor, by answer index: H.264 x1.0, H.265 x0.60 at <=1080p (the bulk
+  // codec factor, by answer index: H.264 x1.0, H.265 x0.70 at <=1080p (the bulk
   // of a library), AV1 x0.45 — the engine's own HEVC_FACTOR_HD / AV1_FACTOR_HD,
   // so the prediction cannot drift from what the run will actually target.
-  const codecF=[1.0,0.60,0.45][answers.codec];
+  const codecF=[1.0,0.70,0.45][answers.codec];
   // The fps term used to cancel out of this ratio exactly: it multiplied the target
   // and the source's assumed bitrate alike, so a pure density ratio WAS the true
   // ratio. It no longer does — the engine prices frame rate as 24*(fps/24)**0.322,
@@ -5011,8 +5011,8 @@ function tierNums(k){
   // ── standalone mock only (no engine to ask): the same shape, at 1080p24 ──
   const bpp = (window.ADV && ADV.bpp && ADV.bpp[k]) || BPP_DEFAULTS[k] || 0;
   const h264 = bpp * 1920 * 1080 * FPS_ANCHOR / 1e6;
-  const sw = (window.ADV && ADV.hevcHd) || 0.60;
-  return { bpp, score: Math.round(bpp * 1000), h264, h265sw: h264*sw, h265hw: h264*sw*4/3, av1: h264*0.45 };
+  const sw = (window.ADV && ADV.hevcHd) || 0.70;
+  return { bpp, score: Math.round(bpp * 1000), h264, h265sw: h264*sw, h265hw: h264*sw*0.80/0.70, av1: h264*0.45 };
 }
 // Short, accurate tier descriptions for the About table — Excellent (not Good) is the
 // Netflix rung, matching the quality picker in the flow.
@@ -5033,7 +5033,7 @@ function renderAboutTiers(){
   }).join('');
 }
 const ADV_DEFAULTS = { format:'convert', subKinds:['normal','forced','hoh'], subLangs:[],
-  floor:1500, tol:10, hevcHd:0.60, hevc4k:0.50, hevc8k:0.45,
+  floor:1500, tol:10, hevcHd:0.70, hevc4k:0.50, hevc8k:0.45,
   av1Hd:0.45, av1_4k:0.38, av1_8k:0.34,
   container:'auto', audio:'passthrough', abStereo:256, abMulti:448,
   audioSurroundCodec:'ac3', audioSurroundKbps:640, audioStereoKbps:192, audioHighKbps:640,

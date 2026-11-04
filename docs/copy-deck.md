@@ -30,15 +30,15 @@
     - Description: The universal baseline — direct-plays on virtually anything since 2003 — but about twice the size for the same quality as H.265/AV1, and increasingly wasteful above 1080p. Choose it for maximum compatibility, or for great performance on old devices.
   - `codec.1` **H.265 / HEVC**
     - Tag: Efficiency · suggested
-    - Description **⚠ engine**: A modern codec with wide — not universal — support. In software it gets the same quality as H.264 in 60% of the space at 1080p, 50% at 4K and 45% above (a 40 / 50 / 55% saving); the hardware encoder is given more bits for the same picture, 80% of H.264's at 1080p, 67% at 4K, 60% above. Plays on most devices since 2015 — Apple, recent TVs, Plex, VLC, Infuse. The big exceptions are some SmartTVs and Firefox Browser. Unless you need the widest compatibility, choose this.
-    - — App today: "using only 40–55% of the space … you'll save ~60% at 4K and above". Software factors are 0.60 / 0.50 / 0.45 (`model.py` HEVC_FACTOR_*); hardware is ×0.80/0.60 (`HW_HEVC_SCALE`).
+    - Description **⚠ engine**: A modern codec with wide — not universal — support. In software it gets the same quality as H.264 in 70% of the space at 1080p, 50% at 4K and 45% above (a 30 / 50 / 55% saving); the hardware encoder is given more bits for the same picture, 80% of H.264's at 1080p, 67% at 4K, 60% above. Plays on most devices since 2015 — Apple, recent TVs, Plex, VLC, Infuse. The big exceptions are some SmartTVs and Firefox Browser. Unless you need the widest compatibility, choose this.
+    - — App today: "using only 40–55% of the space … you'll save ~60% at 4K and above". Software factors are 0.70 / 0.50 / 0.45 (`model.py` HEVC_FACTOR_*; HD measured blind, TEST-PLAN C2); hardware is 0.80 / 0.667 / 0.60 (`HW_HEVC_FACTORS`).
   - `codec.2` **AV1**
     - Tag: Most efficient · least compatible
     - Description: built from three sentences, rewritten per machine:
       - `AV1_GAIN`: The most efficient of the three — about 25% smaller than H.265 at the same quality, and the tier targets already reflect that.
       - `AV1_PLAY`: The cost is playback, not the file: decoding needs an M3 Mac, RTX 30-series, Intel 11th-gen, AMD RDNA2 or a 2023 TV — or newer. Older kit transcodes on the server or refuses it.
       - `AV1_SOFT`: And no Mac encodes AV1 in hardware: it runs in software, far slower than hardware H.265.
-    - — "25% smaller than H.265" holds against software H.265 (AV1 0.45 vs 0.60 at 1080p). Against hardware H.265 (0.80) the AV1 target is 44% smaller.
+    - — "25% smaller than H.265" held against software H.265 while its HD factor was 0.60; at the measured 0.70 the AV1 target is 36% smaller at 1080p (copy open, see the decisions page). Against hardware H.265 (0.80) the AV1 target is 44% smaller.
   - `codec.3` **H.266 / VVC** _(coming soon)_
     - Tag: Bleeding-edge · coming later
     - Description: In objective tests VVC is slightly more efficient than AV1 at high resolutions (4K/UHD), but AV1 has a big head start on support and tooling — and almost no consumer devices decode VVC yet.
@@ -131,7 +131,7 @@
   - `encoder.0` **Hardware**
     - Tag: VideoToolbox · default
     - Description **⚠ engine**: Many times faster, using a fixed-function block on the chip. It targets an average bitrate rather than a quality level, so here the tier target IS the quality knob — which is exactly why the bpp calibration matters most on this path. Hardware H.265 needs more bits than software for the same picture, so it is given 1.33× the software H.265 target; the files come out somewhat larger and the time saved is huge.
-    - — App today: "Slightly blunter than software at the same target; the size difference is small to moderate". Hardware H.265 no longer gets the same target (`model.py` `HW_HEVC_SCALE` = 0.80/0.60).
+    - — App today: "Slightly blunter than software at the same target; the size difference is small to moderate". Hardware H.265 no longer gets the same target (`model.py` `HW_HEVC_FACTORS`, 0.80 at 1080p).
   - `encoder.1` **Software**
     - Tag: libx265 / libx264
     - Description: Capped CRF at each tier's own measured band — x265 crf 24 at OK down to 16 at Insane, x264 21 down to 14 — preset medium. CRF is a constant-quality target and the tier bitrate becomes a ceiling on peaks via maxrate and bufsize — quality first, with the target as a limit rather than a goal. Files are likely to come out considerably smaller than hardware at the same quality (measured: 30–100% of the ceiling, depending on the film), so estimates assume 80% of it, and a result that misses your saving bar is kept beside the original for you to keep or discard rather than thrown away. Considerably slower. Correct if time is genuinely no object.
@@ -263,7 +263,7 @@
   - Text subtitles embed as mov_text, else a sidecar .srt; image subtitles keep the file as MKV on Auto; dropping them archives the original even on delete.
   - Report outcomes: Shrunk · Transcoded · Remuxed / copied · Already efficient · Below your quality tier · Already modern · Already converted · Saving too small · Codec kept · Left as-is · Already encoded by this tool · Couldn't read file · Error.
 - **Quality tiers** table: Tier / Score\* / H.264 / H.265 / What it's for. Score is the tier's H.264 bpp × 1000; the Mbps columns are at 1080p30.
-  - — The H.265 column uses the software factor (×0.60 at 1080p). A default hardware run targets ×0.80.
+  - — The H.265 column uses the software factor (×0.70 at 1080p). A default hardware run targets ×0.80.
 - **Codecs at the same quality** table: Codec / Space / Compat / Stream / Speed (H.264, H.265, VP9, AV1, Xvid, MPEG-2)
 - **Licenses & credits** tab: wordmark + **by Picnic Labs** · blurb (A codec-aware re-encoder for large video libraries…) · **Version `<version>` · Apple Silicon** (filled from the app's version at runtime, 1.5.0 today; the standalone mock shows 1.2) · FFmpeg (GPL v3), hardware encoding, your files / no telemetry.
 

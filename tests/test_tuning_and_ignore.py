@@ -100,7 +100,7 @@ def test_hevc_factors_reach_the_target():
     # These three were settable but unread before; a changed factor must move the
     # H.265 target and leave H.264 alone.
     # At the 24 fps anchor, for the same reason as above.
-    assert target_kbps(Tier.EXCELLENT, _PX_1080P, 24, OutCodec.H265) == 5040
+    assert target_kbps(Tier.EXCELLENT, _PX_1080P, 24, OutCodec.H265) == 5880
     assert target_kbps(Tier.EXCELLENT, _PX_1080P, 24, OutCodec.H265,
                        hevc=(0.30, 0.50, 0.45)) == 2520
     assert target_kbps(Tier.EXCELLENT, _PX_1080P, 24, OutCodec.H264,

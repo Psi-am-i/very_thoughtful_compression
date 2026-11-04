@@ -230,7 +230,7 @@ how the three codecs compare **to each other**, which is what the efficiency fac
 
 | factor | value | means | evidence today |
 |---|---|---|---|
-| `HEVC_FACTOR_HD` | 0.60 | Software H.265 needs 60% of H.264's bits at 1080p | Downfall at EXCELLENT: H.265 at exactly 0.60× was ranked **below** H.264 by eye. One clip. |
+| `HEVC_FACTOR_HD` | 0.70 (was 0.60) | Software H.265 needs 70% of H.264's bits at 1080p | C2, 5 Nov 2026: lowest rung not worse on 3 of 4 clips, blind |
 | `HW_HEVC_SCALE` | 0.80 / 0.60 | Hardware H.265 gets 0.80 of H.264's bits at 1080p (0.67 at 4K, 0.60 above) | Blind 30 s panels 13 Oct: 0.75 short of the rule, 0.90 passed; 0.80 chosen between them 14 Oct and not itself viewed blind (`45e6924`) |
 | `AV1_FACTOR_HD` | 0.45 | AV1 needs 75% of H.265's bits | Every panel predates the AV1 fixes; in them H.265 won on ~3% fewer bits |
 | `*_4K`, `*_8K` | 0.50 / 0.38 … | gains grow with resolution | AV1's are H.265's × 0.75 at every size, so the model cannot express resolution dependence |
@@ -293,6 +293,24 @@ wrong, measuring AV1 against it calibrates against an error.
   re-describing their own compression. **No high-motion clip qualified** (Westworld lands
   at 0.98); a dense (≥ ~9 Mbps 1080p) high-motion original would be needed to cover it.
   H.265 rungs are plain-CRF bisections of the shipped libx265 args, accepted within 5%.
+- **Result, scored by Simon 5 Nov 2026: 0.70. `HEVC_FACTOR_HD` 0.60 → 0.70.** Not worse
+  than H.264 (H.265 rung, per clip; ✓ not worse, ✗ worse):
+
+  | clip | 0.50 | 0.60 | 0.70 | 0.80 |
+  |---|---|---|---|---|
+  | X-Men '97 | ✓ | ✓ | ✓ | ✓ |
+  | The Rehearsal | ✓ | ✗ | ✓ | ✓ |
+  | Twin Peaks | ✗ | ✗ | ✓ | ✗ |
+  | Black Mirror | ✗ | ✗ | ✗ | ✓ |
+
+  Lowest rung not worse on 3 of 4: 0.70 (0.80 also 3 of 4). H.265 was judged better than
+  H.264 on none of the 16 panels; the duplicate control was scored the same. Three marks
+  were written "R or same" / "R same" (Rehearsal 0.70 and 0.50, Black Mirror 0.80); Simon
+  defined them afterwards as "the same, perhaps leaning, cannot say", and they are counted
+  S. Read as R instead, no rung passes. Twin Peaks (✓ at 0.70, ✗ at 0.80) and Rehearsal
+  (✓ at 0.50, ✗ at 0.60) are not monotonic: one viewing per cell, so single cells are
+  noisy. Hardware H.265 factors held at 0.80 / 0.667 / 0.60 and AV1 at 0.45 pending
+  Simon's decisions; 4K/8K unchanged (C4).
 
 ### C3. AV1 vs H.265 at 1080p, shipping band — *blind, ~1 h*
 
@@ -415,7 +433,7 @@ codecs; rule as C1.
 |---|---|---|---|
 | 1 | C1 bundled AV1 convergence | no | C3, C8 · **done 2 Nov: 50/50** |
 | 2 | C9 720p convergence | no | — · **done 2 Nov: 75/75** |
-| 3 | C2 H.264 vs H.265 1080p | **yes, ~1 h** | C3, C4 |
+| 3 | C2 H.264 vs H.265 1080p | **yes, ~1 h** | C3, C4 · **done 5 Nov: 0.70** |
 | 4 | C3 AV1 vs H.265 1080p | yes, ~1 h | factor change |
 | 5 | C8 AV1 pulse | yes, ~15 min | C3 adoption · **panels built 3 Nov** |
 | 6 | C6 tune grain | yes, ~10 min + re-fit if it wins | — · **panels built 3 Nov** |
