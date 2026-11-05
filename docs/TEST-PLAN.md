@@ -384,6 +384,16 @@ no psychovisual RDOQ stage and nobody chose that. Enabling it costs encode time.
 - **Decide first:** is a speed cost acceptable on software H.265 at all? If no, stop.
 - **Run:** `rdoq-level=2` vs current at matched bitrate, 4 clips, blind; time both.
 - **Rule:** ship if it wins on 3 of 4 and costs ≤ 15% speed.
+- **Speed cost accepted in principle (Simon, 5 Nov 2026).** Panels built 5 Nov:
+  `~/vtc-calibration/C7-20261105` (C7-01..05, one a duplicate control). Builder
+  `tools/calibration/c7_panels.py` (`--reveal`, `--retime`). Challenger: shipped medium
+  args + `-x265-params rdoq-level=2:psy-rdoq=1.0` (what preset slow sets; banner: "rdoq=2
+  psy-rdoq=1.00"). Reference: shipped H.265 EXCELLENT at the 0.70 factor, CRF 19: Black
+  Mirror 2,272k (0.38 of target), Rehearsal 4,254k (0.72), X-Men '97 3,554k (0.60), Twin
+  Peaks 4,292k (0.97, cap-bound). Matched at CRF 19.5–20.0, within 2.5%.
+  - Speed, first timing (load average 36, shipped then RDOQ, best of 2): +46%, +23%,
+    +28%, +27%; +31% over the four. Not used for the rule: being re-timed alternating
+    the two on a quiet machine.
 
 ### C8. AV1's 1.3 s quality pulse — *blind viewing of motion*
 
@@ -437,7 +447,7 @@ codecs; rule as C1.
 | 4 | C3 AV1 vs H.265 1080p | yes, ~1 h | factor change |
 | 5 | C8 AV1 pulse | yes, ~15 min | C3 adoption · **panels built 3 Nov** |
 | 6 | C6 tune grain | yes, ~10 min + re-fit if it wins | — · **panels built 3 Nov** |
-| 7 | C7 psy-rdoq | decision, then ~45 min | — |
+| 7 | C7 psy-rdoq | ~20 min | — · **panels built 5 Nov; speed being re-timed** |
 | 8 | C4 4K (incl. hardware 4K factors) | yes, source needed | — |
 | — | C5 hardware vs software H.265 | done (0.80, `45e6924`) | — |
 
