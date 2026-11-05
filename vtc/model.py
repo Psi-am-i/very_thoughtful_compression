@@ -152,7 +152,7 @@ SW_LANDING = 0.80
 # advantage back, so the two numbers have to move together).
 #
 # ⚠️ THESE ARE DERIVED FROM THE H.265 FACTORS, NOT MEASURED, AND THE ARITHMETIC
-# SHOWS IT. Divide them through: 0.45/0.60 = 0.750, 0.38/0.50 = 0.760,
+# SHOWS IT. Divide them through: 0.525/0.70 = 0.750, 0.38/0.50 = 0.760,
 # 0.34/0.45 = 0.756. AV1's curve is H.265's scaled by a constant, so the model
 # asserts AV1 needs ~25% fewer bits than H.265 AT EVERY RESOLUTION and contains no
 # claim about resolution dependence at all — while "AV1 pulls ahead at 4K" is
@@ -166,7 +166,9 @@ SW_LANDING = 0.80
 # measuring-quality.md §8: H.265 given exactly its prescribed 60% ranked BELOW
 # H.264 by eye), so measuring the AV1 ratio alone would calibrate against an
 # unvalidated anchor.
-AV1_FACTOR_HD = 0.45               # <= 1080p  (55% saving vs H.264)
+# HD moved 0.45 -> 0.525 on 5 Nov 2026 (Simon): when C2 raised HEVC_FACTOR_HD to 0.70,
+# AV1 was kept 25% below H.265 (0.70 x 0.75) until C3 measures it. Still unmeasured.
+AV1_FACTOR_HD = 0.525              # <= 1080p  (47.5% saving vs H.264)
 AV1_FACTOR_4K = 0.38               # <= 4K     (62% saving)
 AV1_FACTOR_8K = 0.34               # above 4K  (66% saving)
 

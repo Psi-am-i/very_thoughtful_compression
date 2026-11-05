@@ -232,7 +232,7 @@ how the three codecs compare **to each other**, which is what the efficiency fac
 |---|---|---|---|
 | `HEVC_FACTOR_HD` | 0.70 (was 0.60) | Software H.265 needs 70% of H.264's bits at 1080p | C2, 5 Nov 2026: lowest rung not worse on 3 of 4 clips, blind |
 | `HW_HEVC_SCALE` | 0.80 / 0.60 | Hardware H.265 gets 0.80 of H.264's bits at 1080p (0.67 at 4K, 0.60 above) | Blind 30 s panels 13 Oct: 0.75 short of the rule, 0.90 passed; 0.80 chosen between them 14 Oct and not itself viewed blind (`45e6924`) |
-| `AV1_FACTOR_HD` | 0.45 | AV1 needs 75% of H.265's bits | Every panel predates the AV1 fixes; in them H.265 won on ~3% fewer bits |
+| `AV1_FACTOR_HD` | 0.525 (was 0.45) | AV1 needs 75% of H.265's bits | Every panel predates the AV1 fixes; in them H.265 won on ~3% fewer bits |
 | `*_4K`, `*_8K` | 0.50 / 0.38 … | gains grow with resolution | AV1's are H.265's × 0.75 at every size, so the model cannot express resolution dependence |
 
 The factors set the **bitrate ceiling** every encode is held under, so a wrong factor
@@ -309,8 +309,8 @@ wrong, measuring AV1 against it calibrates against an error.
   defined them afterwards as "the same, perhaps leaning, cannot say", and they are counted
   S. Read as R instead, no rung passes. Twin Peaks (✓ at 0.70, ✗ at 0.80) and Rehearsal
   (✓ at 0.50, ✗ at 0.60) are not monotonic: one viewing per cell, so single cells are
-  noisy. Hardware H.265 factors held at 0.80 / 0.667 / 0.60 and AV1 at 0.45 pending
-  Simon's decisions; 4K/8K unchanged (C4).
+  noisy. Hardware H.265 factors held at 0.80 / 0.667 / 0.60 pending Simon's decision; AV1 HD
+  moved to 0.525, 25% below H.265, until C3 (Simon, 5 Nov); 4K/8K unchanged (C4).
 
 ### C3. AV1 vs H.265 at 1080p, shipping band — *blind, ~1 h*
 

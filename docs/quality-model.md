@@ -166,7 +166,7 @@ advantage grows with frame size — more neighbouring pixels to predict from:
 | H.264 | 1.00 | 1.00 | 1.00 |
 | H.265, software (libx265) | 0.70 | 0.50 | 0.45 |
 | H.265, hardware (VideoToolbox etc.) | 0.80 | 0.667 | 0.60 |
-| AV1 | 0.45 | 0.38 | 0.34 |
+| AV1 | 0.525 | 0.38 | 0.34 |
 
 The software HD factor is measured: blind 2-up panels at 0.50–0.80 of the shipped H.264
 EXCELLENT bitrate on 4 clips put H.265 not worse than H.264 on 3 of 4 first at 0.70
@@ -180,9 +180,9 @@ Hardware H.265 is the software factor × `HW_HEVC_SCALES` (`vtc/model.py`): ×1.
 in hardware, which is the default on a Mac (`--encoder auto`), except for files picked
 out for software. The 0.80 was chosen between two blind-tested points (0.75 short of
 the pass rule, 0.90 passed); 0.80 itself was not viewed blind, and the 4K and 8K
-hardware factors are scaled, not measured. The AV1 factors were derived as the H.265
-software factors × ~0.75 while H.265's HD factor was 0.60, and are not measured
-(`AV1_FACTOR_*`, `vtc/model.py`); against the measured 0.70 the HD one is × 0.64 (C3).
+hardware factors are scaled, not measured. The AV1 factors are the H.265 software
+factors × ~0.75, derived rather than measured (`AV1_FACTOR_*`, `vtc/model.py`); the HD
+one moved with H.265's to 0.525 on 5 Nov 2026 (Simon) until C3 measures it.
 
 So STELLAR (quality 209) resolves to:
 
@@ -510,10 +510,10 @@ AV1 is the third output codec, and the one with the sharpest trade-offs: the mos
 efficient of the three and the least widely playable. It is offered, never assumed —
 H.265 remains the suggested default.
 
-**Efficiency factors** (`AV1_FACTOR_HD/4K/8K` = 0.45 / 0.38 / 0.34) were set 25% below
-the H.265 software ones when those were 0.60 / 0.50 / 0.45. They are derived, not
-measured. Against the measured H.265 HD factor of 0.70 (C2) the HD gap is 36%; at 4K
-and 8K it is still ~25%. This is the conservative end of SVT-AV1's published 20–40% advantage over x265. That
+**Efficiency factors** sit 25% below the H.265 software ones (`AV1_FACTOR_HD/4K/8K` =
+0.525 / 0.38 / 0.34 against 0.70 / 0.50 / 0.45; the HD one followed H.265's measured
+0.70 on 5 Nov 2026). They are derived, not measured, so they assert the same ~25% gap
+at every resolution. This is the conservative end of SVT-AV1's published 20–40% advantage over x265. That
 number is only honest at a preset that earns it, so `AV1_PRESET` and those factors move
 together — encoding faster would quietly under-deliver the quality the tier promises.
 Preset 6 is the balance point.
@@ -1013,7 +1013,7 @@ or is a constant.
 | `HEVC_FACTOR_HD/4K/8K` | 0.70 / 0.50 / 0.45 | software H.265 bitrate vs H.264 at same quality; HD measured blind (C2) | — |
 | `HW_HEVC_SCALES` | 1.143 / 1.333 / 1.333 | multipliers on the H.265 factors for a hardware H.265 run (hardware 0.80 / 0.667 / 0.60) | — |
 | `HW_LANDING` | 0.97 | where a hardware encode is predicted to land against its target | — |
-| `AV1_FACTOR_HD/4K/8K` | 0.45 / 0.38 / 0.34 | AV1 bitrate vs H.264 at same quality | — |
+| `AV1_FACTOR_HD/4K/8K` | 0.525 / 0.38 / 0.34 | AV1 bitrate vs H.264 at same quality (derived: H.265 × ~0.75) | — |
 | `FPS_PRICE_ANCHOR` / `FPS_PRICE_EXPONENT` | 24 / 0.322 | frame-rate pricing curve | — |
 | bloated-modern re-encode | off; 2.0× target; `hevc, vp9`; 0 = all | opt-in, bar, eligible codecs, files per run | `--reencode-modern`, `--modern-over`, `--modern-codec`, `--modern-max` |
 | ignore rules | none | size / extension / filename rules that remove files from the scan | `--ignore-under/-over/-ext/-name` |

@@ -38,7 +38,7 @@
       - `AV1_GAIN`: The most efficient of the three — about 25% smaller than H.265 at the same quality, and the tier targets already reflect that.
       - `AV1_PLAY`: The cost is playback, not the file: decoding needs an M3 Mac, RTX 30-series, Intel 11th-gen, AMD RDNA2 or a 2023 TV — or newer. Older kit transcodes on the server or refuses it.
       - `AV1_SOFT`: And no Mac encodes AV1 in hardware: it runs in software, far slower than hardware H.265.
-    - — "25% smaller than H.265" held against software H.265 while its HD factor was 0.60; at the measured 0.70 the AV1 target is 36% smaller at 1080p (copy open, see the decisions page). Against hardware H.265 (0.80) the AV1 target is 44% smaller.
+    - — "25% smaller than H.265" holds against software H.265 (AV1 0.525 vs 0.70 at 1080p; AV1 followed H.265's measured factor, 5 Nov 2026). Against hardware H.265 (0.80) the AV1 target is 34% smaller.
   - `codec.3` **H.266 / VVC** _(coming soon)_
     - Tag: Bleeding-edge · coming later
     - Description: In objective tests VVC is slightly more efficient than AV1 at high resolutions (4K/UHD), but AV1 has a big head start on support and tooling — and almost no consumer devices decode VVC yet.
