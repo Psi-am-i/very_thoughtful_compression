@@ -391,9 +391,12 @@ no psychovisual RDOQ stage and nobody chose that. Enabling it costs encode time.
   psy-rdoq=1.00"). Reference: shipped H.265 EXCELLENT at the 0.70 factor, CRF 19: Black
   Mirror 2,272k (0.38 of target), Rehearsal 4,254k (0.72), X-Men '97 3,554k (0.60), Twin
   Peaks 4,292k (0.97, cap-bound). Matched at CRF 19.5–20.0, within 2.5%.
-  - Speed, first timing (load average 36, shipped then RDOQ, best of 2): +46%, +23%,
-    +28%, +27%; +31% over the four. Not used for the rule: being re-timed alternating
-    the two on a quiet machine.
+  - **Result: tested and declined on speed, 5 Nov 2026; the panels need no viewing.**
+    Encode time with RDOQ against without (shipped args, same CRF and cap), re-timed
+    alternating the two, best of 3, started at load average 5.7 (10–16 during, mostly
+    the encodes' own 10 x265 threads): Black Mirror +40.7%, Rehearsal +27.6%, X-Men '97
+    +26.4%, Twin Peaks +21.8%; **+29.3% over the four** against the rule's 15%. The first
+    timing (load 36, unalternated) gave +31%. Panels kept in case the speed limit changes.
 
 ### C8. AV1's 1.3 s quality pulse — *blind viewing of motion*
 
@@ -447,7 +450,7 @@ codecs; rule as C1.
 | 4 | C3 AV1 vs H.265 1080p | yes, ~1 h | factor change |
 | 5 | C8 AV1 pulse | yes, ~15 min | C3 adoption · **panels built 3 Nov** |
 | 6 | C6 tune grain | yes, ~10 min + re-fit if it wins | — · **panels built 3 Nov** |
-| 7 | C7 psy-rdoq | ~20 min | — · **panels built 5 Nov; speed being re-timed** |
+| 7 | C7 psy-rdoq | none | — · **declined 5 Nov: +29% encode time** |
 | 8 | C4 4K (incl. hardware 4K factors) | yes, source needed | — |
 | — | C5 hardware vs software H.265 | done (0.80, `45e6924`) | — |
 
