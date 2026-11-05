@@ -1,5 +1,7 @@
 # Encoder settings — published best practice against what VTC sends
 
+What VTC decided, setting by setting, is recorded in `docs/CODEC-DECISIONS.md`.
+
 Researched 11 Oct 2026, before measuring hardware against software (TEST-PLAN C5), so
 the measurement tests the best configuration of each encoder rather than our current
 one. Everything below is **reported** (vendor documentation, published benchmarks,

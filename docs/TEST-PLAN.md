@@ -13,6 +13,8 @@ Three parts, run at different times:
 before every build. Nothing here repeats it: this plan is for what only the real app,
 a real library or a viewer's eye can show.
 
+Results that change a codec setting are also recorded in `docs/CODEC-DECISIONS.md`.
+
 **Reference sources** for every calibration clip are kept, verified and read-only, in
 `/Volumes/RAID/VTC-reference/originals/` (README and MANIFEST.tsv there). VTC never
 scans a folder named `originals`, so they survive library runs; cut clips from them,

@@ -27,7 +27,7 @@ vtc/winproc.py      Windows-only subprocess hygiene
 vtc/cli.py          the `vtc` command line
 vtc/webapp.py       the GUI's Python side: pywebview shell + the JS bridge
 vtc/vtc_app_v3.html the ENTIRE front end, one self-contained file
-docs/               quality-model.md, copy-deck.md, library-file-fixes.md, TEST-PLAN.md,
+docs/               CODEC-DECISIONS.md, quality-model.md, copy-deck.md, library-file-fixes.md, TEST-PLAN.md,
                     FUTURE-VERSIONS.md, encoder-*.md, measuring-quality.md, PAYMENTS-TODO.md
 tests/              pytest; tests/ui/ is a jsdom harness driving the real HTML
 packaging/          PyInstaller specs + build_gui_app.sh
@@ -35,6 +35,8 @@ packaging/          PyInstaller specs + build_gui_app.sh
 
 ## Read these before changing behaviour
 
+- **`docs/CODEC-DECISIONS.md`** — every codec setting, its value, date, who chose it and
+  what it rests on. A change to any codec setting adds or edits its row in the same commit.
 - **`docs/quality-model.md`** — tiers as a bits-per-pixel *density*, absolute targets,
   the convergence gate, frame size, bloated modern sources, and how long a run will
   take. Almost every "why is it doing that?" is answered here.

@@ -3,6 +3,7 @@
 This documents the bitrate/quality logic now implemented in the `vtc` Python
 engine (`vtc/model.py`, `vtc/pipeline.py`, `vtc/encode.py`) — the reference spec
 that the retired `very_thoughtful_compression.sh` originally established.
+The list of every codec setting, with its date and basis, is `docs/CODEC-DECISIONS.md`.
 
 ## How this document states numbers
 
