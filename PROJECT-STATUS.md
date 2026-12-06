@@ -1,8 +1,8 @@
 # Very Thoughtful Compression — status
 
-**Last updated:** 2026-11-05 (Scout)
+**Last updated:** 2026-12-07 (Scout)
 **Branch:** `ui-refinements`. Not pushed to GitHub; synced with `hub`.
-**Installed app:** `/Applications/Very Thoughtful Compression.app`, **v1.7.7**, built and installed 2026-11-02 from `25b039f`: 1.7.6 plus the background probe pass that yields to the user (`24f76d3`, `8680ada`, review fixes `18a3e1a`). 386 tests pass.
+**Installed app:** `/Applications/Very Thoughtful Compression.app`, **v1.7.8**, built and installed 2026-12-07 from `5ecc6b2`: 1.7.7 plus HEVC_FACTOR_HD 0.70 (`bd95f75`) and AV1_FACTOR_HD 0.525 (`ffea421`). Bundled ffmpeg kept at 9.0.2 (`FFMPEG_STATIC`/`FFPROBE_STATIC`); the build script would otherwise download the newest (9.1 on 7 Dec), untested. 387 tests pass.
 
 This file is the single to-do list. The detailed test steps stay in `docs/TEST-PLAN.md`, accepted-but-unbuilt ideas in `docs/FUTURE-VERSIONS.md`, and the tip-jar plan in `docs/PAYMENTS-TODO.md`. Items here point to those rather than repeat them.
 
