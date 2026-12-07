@@ -7961,7 +7961,7 @@ window.__vtcPreviewStart = (info)=>{
   }
   PV.sw=info.w||1920; PV.sh=info.h||1080; PV.meta={}; PV.codec=info.codec||'';
   PV.pairPicked=false;                         // a new set of panels re-derives the pair
-  PV.pos=PV_ANCHOR;                            // a fresh set of previews starts at the top
+  PV.pos=pvSnapFrame(PV_ANCHOR);               // a fresh set of previews starts at the top
   PV.cropX=Math.max(0,(PV.sw-320)/2); PV.cropY=Math.max(0,(PV.sh-180)/2);   // center-ish
   buildPreviewGrid(info.n||6);
 };
@@ -8020,8 +8020,27 @@ function pvSyncUI(){
   $('#head').style.left=pct+'%'; $('#scrubf').style.width=pct+'%';
   $('#play').classList.toggle('on',PV.playing);
 }
+// A PAUSED position lands on a frame CENTRE, never its boundary. Measured 7 Dec:
+// source frame 1 has PTS 0.0400 s, but a hardware-encoded tier's PTS drifts to
+// 0.0400781 s on every 4th frame (VideoToolbox ticks a 1/12800 s timescale) — so
+// parking exactly ON a boundary (0.04, the frame-step buttons and PV_ANCHOR both
+// land there) shows source frame 1 while every tier still shows frame 0, and the
+// re-encodes all read "softer/brighter" regardless of bitrate. A frame's centre
+// is far from every encoder's boundary, so all of them resolve to the same frame.
+// No-op when fps is unknown (PV.fps defaults to 24, but a 0 sent by a mock payload
+// must leave the old behaviour alone).
+function pvSnapFrame(t){
+  const fps=PV.fps; if(!fps || fps<=0) return t;
+  const dur=PV.dur||5;
+  let k=Math.floor(t*fps + 1e-6);
+  let tc=(k+0.5)/fps;
+  const hi=dur-0.03;
+  if(tc>hi && k>0) tc=(k-1+0.5)/fps;           // last centre would clamp off-centre: use the one before
+  return Math.max(0,Math.min(hi,tc));
+}
 function pvSeek(t){
   const dur=PV.dur||5; t=Math.max(0,Math.min(dur-0.03,t));
+  if(!PV.playing) t=pvSnapFrame(t);            // parking, not starting playback: snap to the frame
   PV.pos=t;                                    // the shared position panels park on
   pvVideos().forEach(v=>{ try{ v.currentTime=t; }catch(e){} });
   pvSyncUI();
@@ -8071,7 +8090,7 @@ function pvPlay(){
       v.play().catch(()=>{});
     });
   } else {
-    const t=pvLeader()?pvLeader().currentTime:0;
+    const t=pvSnapFrame(pvLeader()?pvLeader().currentTime:0);   // land on the frame's centre, not its edge
     PV.pos=t;
     pvVideos().forEach(v=>{ v.pause(); try{v.currentTime=t;}catch(e){} });   // re-sync on pause
     pvSettle();                                 // and force a repaint so nothing goes black
