@@ -1,6 +1,7 @@
 # Very Thoughtful Compression — status
 
 **Last updated:** 2026-12-07 (Scout)
+**Codec audit 7 Dec:** https://claude.ai/artifact/DyqMtBhvgKAinCTX3SBKHo. H.264 previews Simon called "very bad" measure near-transparent (INSANE 1080p PSNR 48.6 dB); software settings verified in-stream; VideoToolbox keyframe interval is ffmpeg's default 12 (decision 5). Awaiting Simon's screenshot of the panel.
 **Branch:** `ui-refinements`. Not pushed to GitHub; synced with `hub`.
 **Installed app:** `/Applications/Very Thoughtful Compression.app`, **v1.7.8**, built and installed 2026-12-07 from `5ecc6b2`: 1.7.7 plus HEVC_FACTOR_HD 0.70 (`bd95f75`) and AV1_FACTOR_HD 0.525 (`ffea421`). Bundled ffmpeg kept at 9.0.2 (`FFMPEG_STATIC`/`FFPROBE_STATIC`); the build script would otherwise download the newest (9.1 on 7 Dec), untested. 387 tests pass.
 

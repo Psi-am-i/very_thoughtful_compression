@@ -79,6 +79,7 @@ in the last two sections, never silently out of the record.
 |---|---|---|---|---|---|
 | Rate control | bitrate target, `-b:v` = the tier target (no CRF exists) | Jul 2026 | engineering | Converges on re-runs; landing measured 0.92–1.00 | `_hw_video_args` |
 | VideoToolbox B-frames | 2 (was 0, inherited from the bash script) | 11 Aug 2026 (`1890243`) | engineering | Measured: +0.87 dB XPSNR for +1.1% size, against a 0.16 dB run-to-run noise floor | `VT_B_FRAMES` |
+| VideoToolbox keyframe interval | 12 frames (ffmpeg's default; the app passes no `-g`). Software uses 250 | Jul 2026, inherited | — | Default, never chosen. Measured 7 Dec 2026 on one 1080p clip at OK: `-g 250` scores +0.41 VMAF (H.264), +0.09 (H.265) at the same bitrate | `_hw_video_args`; decisions page item 5 |
 | VideoToolbox H.265 frame timing | `-fps_mode cfr` | Jul 2026, from the bash tool | engineering | Default carried over, untested | `_hw_video_args` |
 | VideoToolbox two-pass, `max_ref_frames` | not used | 11 Aug 2026 | engineering | Measured: ffmpeg never wired two-pass for VideoToolbox (0-byte stats log); `max_ref_frames` is ignored by the hardware; `spatial_aq` is already on | `docs/encoder-settings-research.md` |
 | NVIDIA / Intel / AMD | encoder defaults (NVENC preset p5) | Jul 2026 | engineering | Default: untestable on a Mac; needs a Windows test machine | `docs/encoder-settings-research.md` |
@@ -108,6 +109,7 @@ in the last two sections, never silently out of the record.
 | x265 `tune grain` (C6) | Panels built, awaiting viewing; untested, not declined | TEST-PLAN C6 |
 | AV1's 32-frame mini-GOP pulse (C8) | Panels built, awaiting viewing | TEST-PLAN C8 |
 | 4K and 8K factors, software and hardware (C4) | Published / derived; blocked on 4K SDR source material | TEST-PLAN C4 |
+| VideoToolbox keyframe interval 12 → 250? | Measured small gain on one clip; Simon's decision (item 5) | codec audit 7 Dec 2026 |
 | 1 s VBV buffer | Vendors advise 4 s or more for archive quality; changing it trades against convergence and needs re-measuring | `docs/encoder-settings-research.md` |
 | Copy "software H.265 saves 43–61% at Excellent…" | Measured under the 0.60 ceilings; needs a re-measured matrix | `PROJECT-STATUS.md` |
 
