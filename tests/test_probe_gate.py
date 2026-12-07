@@ -113,3 +113,70 @@ def test_a_superseded_pass_lets_its_waiting_workers_go(monkeypatch):
     out, _ = _run_pass(monkeypatch, gate, stale=lambda: flag["stale"])
     assert out == [] and time.monotonic() - t0 < 3
     assert gate._active == 0
+
+
+# ── quit-hang regression (Simon, 7 Dec): probe_many queued EVERY file up front, and
+# at interpreter shutdown concurrent.futures.thread._python_exit joins every
+# ThreadPoolExecutor worker thread regardless of daemon status — which, with
+# thousands of files still queued behind the gate's 1-per-gap background rate,
+# drained the whole backlog (minutes) before the process could exit. Fixed two
+# ways: ProbeGate.shutdown() makes every acquire() (waiting or still to come)
+# return False at once, and probe_many's finally cancels the pool's own queue
+# instead of draining it. Both proven here with a slow gate and a large backlog,
+# using fakes — this must never call real ffprobe hundreds of times.
+def _count_calls(monkeypatch):
+    calls = {"n": 0}
+    lock = threading.Lock()
+
+    def fake_probe(path, ffprobe=None):
+        with lock:
+            calls["n"] += 1
+        return MediaInfo(path=path, ok=True, vcodec="h264")
+
+    monkeypatch.setattr(pipeline, "probe", fake_probe)
+    return calls
+
+
+def test_shutdown_lets_every_waiting_worker_go(monkeypatch):
+    """ProbeGate.shutdown(): the same backstop as a superseded stale(), but for
+    the case nothing told probe_many's own stale() the app was quitting."""
+    gate = pipeline.ProbeGate()
+    gate.pause()
+    threading.Timer(0.3, gate.shutdown).start()
+    t0 = time.monotonic()
+    out, _ = _run_pass(monkeypatch, gate)
+    assert out == [] and time.monotonic() - t0 < 3
+    assert gate._active == 0
+
+
+def test_shutdown_cancels_a_large_backlog_promptly(monkeypatch):
+    """500 files behind a 1-probe-per-10s background rate. Closing the window
+    (shutdown()) must return in well under the 5,000 s the old rate would have
+    taken, and the queued files must never individually reach ffprobe — cancelled,
+    not drained one at a time."""
+    calls = _count_calls(monkeypatch)
+    gate = pipeline.ProbeGate(gap=10.0)
+    files = [Path(f"/x/{i}.mkv") for i in range(500)]
+    threading.Timer(0.2, gate.shutdown).start()
+    t0 = time.monotonic()
+    out = list(pipeline.probe_many(RunConfig(src=Path("/x")), files, gate=gate))
+    assert time.monotonic() - t0 < 3
+    assert len(out) <= 1              # at most the one file that already held the gate's slot
+    assert calls["n"] <= pipeline.PROBE_WORKERS
+
+
+def test_stale_cancels_a_large_backlog_promptly(monkeypatch):
+    """Same shape, but superseded via stale() (a rescan/new preview) rather than a
+    shutdown — probe_many must notice and cancel the pool's queue itself, not just
+    stop yielding while its workers keep running out the gate's rate underneath."""
+    calls = _count_calls(monkeypatch)
+    gate = pipeline.ProbeGate(gap=10.0)
+    files = [Path(f"/x/{i}.mkv") for i in range(500)]
+    flag = {"stale": False}
+    threading.Timer(0.2, lambda: flag.update(stale=True)).start()
+    t0 = time.monotonic()
+    out = list(pipeline.probe_many(RunConfig(src=Path("/x")), files,
+                                   stale=lambda: flag["stale"], gate=gate))
+    assert time.monotonic() - t0 < 3
+    assert len(out) <= 1
+    assert calls["n"] <= pipeline.PROBE_WORKERS

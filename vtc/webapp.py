@@ -81,6 +81,11 @@ def _session_path() -> Path:
 # resume session.
 _APP_CLOSING = threading.Event()
 
+# The one Api instance's probe gate, so _kill_children() (which has no `self`: it
+# runs from a bare window event and from atexit) can shut it down on the way out.
+# See ProbeGate.shutdown for why that matters.
+_PROBE_GATE: "pipeline.ProbeGate | None" = None
+
 
 def _setup_logging() -> Path:
     path = _log_path()
@@ -1377,6 +1382,12 @@ class Api:
         # yields: one probe at a time, none while a file dialog is open or previews
         # are encoding, full speed only while the start step waits for it.
         self._probe_gate = pipeline.ProbeGate()
+        # One Api per process: _kill_children() (window-closed / quit) reaches this
+        # gate through the module global below to shut it down, so a probe pass
+        # queued behind thousands of files doesn't hang the interpreter's exit
+        # (see ProbeGate.shutdown).
+        global _PROBE_GATE
+        _PROBE_GATE = self._probe_gate
         # Held while the probe results or the automatic preview file are checked and
         # written, so a superseded pass can't write between its stale() check and
         # the newer pass clearing them, and a folder change can't interleave with a
@@ -1734,7 +1745,10 @@ class Api:
 
     def _preview_worker(self, src: Path, codec: OutCodec = OutCodec.H265, gen: int = 0):
         codec_label = "H.264" if codec == OutCodec.H264 else "H.265"
-        stale = lambda: self._src != src or (gen and gen != self._preview_gen)
+        # _APP_CLOSING: a window close supersedes this pass same as a newer one —
+        # without it probe_many would keep running out the gate's own rate underneath
+        # a quitting app instead of noticing and cancelling its queue (Simon, 7 Dec).
+        stale = lambda: _APP_CLOSING.is_set() or self._src != src or (gen and gen != self._preview_gen)
         self._probe_gate.pause()          # the previews are what the user is looking at
         try:
             pdir, port = _ensure_preview_server()
@@ -1955,7 +1969,12 @@ class Api:
         """
         probes = []
         done = 0
-        stale = lambda: self._src != src or (gen and gen != self._probe_gen)
+        # _APP_CLOSING: this is the pass that can have thousands of files still
+        # queued behind the gate when the window closes. Without checking it here,
+        # probe_many's own stale-path never fires on quit (_kill_children's
+        # ProbeGate.shutdown() still unblocks every acquire(), but this lets
+        # probe_many notice too and cancel its queue outright — Simon, 7 Dec).
+        stale = lambda: _APP_CLOSING.is_set() or self._src != src or (gen and gen != self._probe_gen)
         cfg = self._scan_config(src)
         if files is None:
             files = []
@@ -3489,8 +3508,17 @@ def _kill_children() -> None:
     failed — it would move straight on to the next queued file and spawn a fresh
     orphan behind us. The flag file is what the pipeline's per-file loop reads.
     _APP_CLOSING goes down before either, so the worker it ends keeps the session.
+
+    Also closes the probe gate (see ProbeGate.shutdown): without it, a background
+    probe pass still working through the folder when the window closes left
+    thousands of files queued behind the gate's rate, and Python's interpreter-exit
+    thread-join (concurrent.futures.thread._python_exit) drained the whole backlog
+    before the process could exit (Simon, 7 Dec). Idempotent — safe to call from
+    both the window-closed event and atexit, whichever fires.
     """
     _APP_CLOSING.set()
+    if _PROBE_GATE is not None:
+        _PROBE_GATE.shutdown()
     try:
         pipeline.ABORT_FILE.touch()
     except OSError:
@@ -3563,7 +3591,41 @@ def main(argv: list[str] | None = None) -> int:
         log.critical("webview.start() crashed", exc_info=True)
         raise
     log.info("=== app exited normally ===")
-    return 0
+    # webview.start() returning does not mean the quit is actually finished: every
+    # worker in this app (run, preview, probe) is a daemon thread, so nothing here
+    # has ever waited for them — they just get cut off whenever the interpreter
+    # decides to finalize. That finalization is `threading._shutdown()`, which runs
+    # concurrent.futures.thread's own exit hook (`_python_exit`, registered once at
+    # import) BEFORE `atexit`'s handlers get a turn — `sample` showed the hang
+    # inside `_Py_Finalize`, below where atexit even runs — so the
+    # `atexit.register(_kill_children)` above can never reach the probe gate in
+    # time by itself. Call it again here, explicitly and synchronously, on the one
+    # path that is guaranteed to run before finalization starts. Idempotent.
+    _kill_children()
+    # A bounded grace window for a run worker caught mid-file when the window
+    # closed. Not needed for the ledger (append is open+write+close, one syscall,
+    # complete by the time add() returns) or the resume session (written once at
+    # run START, and a shutdown-ended run deliberately leaves it alone rather than
+    # rewriting it — see the _APP_CLOSING check in _run_worker) — both are already
+    # safe at any instant. What this covers: a file that had already finished
+    # encoding and was being MOVED into place (netmove / archive-then-overwrite)
+    # when ffmpeg was killed out from under it. The run pool itself drains fast
+    # once ABORT_FILE exists (stop_requested() is one stat() call at the top of
+    # every per-file unit, no gate), so this is just letting that one in-flight
+    # file finish, not a general wait.
+    deadline = time.monotonic() + 5.0
+    while api._runs_active and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if api._runs_active:
+        log.warning("quit: %d run worker(s) still active after 5s — exiting anyway",
+                    api._runs_active)
+    logging.shutdown()          # flush the rotating file handler before the hard exit
+    os._exit(0)                 # see ProbeGate.shutdown: nothing legitimate is left to
+                                 # join (every remaining thread is a daemon, and the one
+                                 # non-daemon class — ThreadPoolExecutor workers — is
+                                 # already shut down above), so skip the rest of
+                                 # interpreter finalization rather than risk it hanging.
+    return 0                    # unreachable; os._exit() above never returns
 
 
 if __name__ == "__main__":

@@ -926,6 +926,7 @@ class ProbeGate:
         self._active = self._paused = 0
         self._urgent_until = 0.0
         self._next_start = 0.0
+        self._closed = False      # set once, for good, by shutdown() — see below
 
     def _urgent(self) -> bool:
         return time.monotonic() < self._urgent_until
@@ -949,12 +950,30 @@ class ProbeGate:
             self._urgent_until = max(self._urgent_until, time.monotonic() + seconds)
             self._cv.notify_all()
 
+    def shutdown(self) -> None:
+        """The app is quitting: every acquire() waiting here (or arriving from now
+        on) returns False at once, instead of waiting out the background rate.
+
+        Without this, closing the window with thousands of files still queued
+        behind the gate left Python's interpreter-shutdown thread join — which
+        (since 3.9) `concurrent.futures.thread` registers to run every
+        ThreadPoolExecutor worker to completion regardless of daemon status —
+        draining the whole backlog at 1 probe per `gap` seconds before the
+        process could exit (measured: `sample` showed the main thread stuck in
+        `_Py_Finalize -> wait_for_thread_shutdown -> ThreadHandle_join`; Simon,
+        7 Dec). Permanent: there is one ProbeGate per app process, made once at
+        startup, so it never needs to re-open."""
+        with self._cv:
+            self._closed = True
+            self._cv.notify_all()
+
     def acquire(self, stale=None) -> bool:
-        """Wait for a slot. False if `stale()` turns true first: a superseded pass
-        must let its waiting workers go, not leave them parked here."""
+        """Wait for a slot. False if `stale()` turns true first, or the app is
+        shutting down: a superseded pass (or a closing window) must let its
+        waiting workers go, not leave them parked here."""
         with self._cv:
             while True:
-                if stale is not None and stale():
+                if self._closed or (stale is not None and stale()):
                     return False
                 urgent = self._urgent()
                 wait = 0.0 if urgent else self._next_start - time.monotonic()
@@ -1011,8 +1030,17 @@ def probe_many(config: RunConfig, files, stale=None, workers: int = PROBE_WORKER
                 if info is not None:
                     yield info
         finally:
-            for fut in futures:
-                fut.cancel()
+            # cancel_futures (not a plain per-future .cancel() loop) also drops every
+            # not-yet-started item from the pool's OWN internal queue. That queue is
+            # what the interpreter's exit hook (concurrent.futures.thread._python_exit,
+            # registered once per process) joins against regardless of daemon status —
+            # without this, closing the window mid-scan left thousands of files still
+            # in that queue, each worker thread re-entering `_one` and blocking on the
+            # gate for up to `gap` seconds before the process could exit (Simon, 7 Dec).
+            # wait=False: the `with` block's own exit still joins the (at most
+            # `workers`) threads already running, which — once `gate.acquire` sees
+            # `stale()` or ProbeGate.shutdown() — return within one poll, not `gap`.
+            pool.shutdown(wait=False, cancel_futures=True)
 
 
 def plan_file(config: RunConfig, info: MediaInfo, size: int | None = None,
